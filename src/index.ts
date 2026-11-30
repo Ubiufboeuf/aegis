@@ -6,6 +6,7 @@ import { ROUTES } from './lib/routes'
 import { productsRouter } from './routers/productsRouter'
 import { salesRouter } from './routers/salesRouter'
 import { corsMiddleware } from './config/cors'
+import { dashboardRouter } from './routers/dashboardRouter'
 
 async function main () {
   try {
@@ -22,6 +23,7 @@ async function main () {
 
   app.use(ROUTES.PRODUCTS, productsRouter)
   app.use(ROUTES.SALES, salesRouter)
+  app.use(ROUTES.DASHBOARD, dashboardRouter)
 
   app.use((_, res) => res.status(404).end())
 

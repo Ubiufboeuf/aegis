@@ -1,4 +1,5 @@
 export const ROUTES = {
   PRODUCTS: '/products',
-  SALES: '/sales'
+  SALES: '/sales',
+  DASHBOARD: '/dashboard'
 }
