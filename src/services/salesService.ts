@@ -330,6 +330,10 @@ function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
     sale.total,
     sale.totalDiscount,
     sale.generalDiscount,
+    sale.subtotal,
+    sale.taxableNet,
+    sale.exemptNet,
+    sale.ivaAmount,
     sale.currency,
     sale.exchangeRate,
     sale.status,
@@ -349,6 +353,10 @@ function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
       total,
       totalDiscount,
       generalDiscount,
+      subtotal,
+      taxableNet,
+      exemptNet,
+      ivaAmount,
       currency,
       exchangeRate,
       status,
@@ -500,6 +508,10 @@ function structureSaleByPayload (payload: SalePayload): SaleFull | null {
     status: 'COMPLETED',
     total: payload.total,
     totalDiscount: payload.totalDiscount,
+    subtotal: payload.subtotal,
+    taxableNet: payload.taxableNet,
+    exemptNet: payload.exemptNet,
+    ivaAmount: payload.ivaAmount,
     userId: payload.userId
   }
 }

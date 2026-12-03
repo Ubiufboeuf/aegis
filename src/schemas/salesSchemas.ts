@@ -32,10 +32,13 @@ export const SalePayloadSchema = z.object({
   cashierId: z.string(),
   clientId: z.string().nullable(),
 
-  subtotal: z.number(),
-  totalDiscount: z.number(),
-  generalDiscount: z.number(),
-  total: z.number(),
+  subtotal: z.int().nonnegative(),
+  totalDiscount: z.int().nonnegative(),
+  generalDiscount: z.int().nonnegative(),
+  taxableNet: z.int().nonnegative(),
+  exemptNet: z.int().nonnegative(),
+  ivaAmount: z.int().nonnegative(),
+  total: z.int().nonnegative(),
 
   details: z.array(z.object({
     productId: z.string(),
