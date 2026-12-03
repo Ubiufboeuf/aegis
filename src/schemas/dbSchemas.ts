@@ -43,6 +43,7 @@ export const SalesRowSchema = z.object({
   totalDiscount: z.int().default(0),
   generalDiscount: z.int().default(0),
   currency: z.enum(CURRENCIES),
+  exchangeRate: z.number().positive().nullable(),
   status: z.enum(SALE_STATUS),
   paymentStatus: z.enum(SALE_PAYMENT_STATUS),
   documentType: z.enum(SALE_DOCUMENT_TYPE),

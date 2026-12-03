@@ -331,6 +331,7 @@ function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
     sale.totalDiscount,
     sale.generalDiscount,
     sale.currency,
+    sale.exchangeRate,
     sale.status,
     sale.paymentStatus,
     sale.documentType,
@@ -340,8 +341,27 @@ function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
     sale.clientId,
     sale.userId
   ]
-  const salesQuery = `INSERT INTO sales VALUES (${salesArgs.map(() => '?').join(', ')})`
-
+  const salesQuery = `
+    INSERT INTO sales (
+      id,
+      createdAt,
+      lastModified,
+      total,
+      totalDiscount,
+      generalDiscount,
+      currency,
+      exchangeRate,
+      status,
+      paymentStatus,
+      documentType,
+      saleType,
+      documentSerie,
+      documentNumber,
+      clientId,
+      userId
+    )
+    VALUES (${salesArgs.map(() => '?').join(', ')})
+  `
   const { details, payments } = sale
 
   /* Payments */
@@ -449,6 +469,7 @@ function structureSaleByPayload (payload: SalePayload): SaleFull | null {
     clientId: payload.clientId,
     createdAt: now,
     currency: payload.currency,
+    exchangeRate: payload.exchangeRate,
     details: payload.details.map((d) => ({
       id: crypto.randomUUID(),
       currency: d.currency,
@@ -471,7 +492,7 @@ function structureSaleByPayload (payload: SalePayload): SaleFull | null {
       amountPaid: p.amountPaid,
       createdAt: p.createdAt ?? now,
       currency: p.currency,
-      exchangeRate: p.exchangeRate ?? 22,
+      exchangeRate: p.exchangeRate,
       paymentMethod: p.paymentMethod,
       saleId: saleId
     })),

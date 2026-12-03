@@ -26,7 +26,7 @@ export const SalePayloadSchema = z.object({
   documentType: z.enum(SALE_DOCUMENT_TYPE),
   saleType: z.enum(SALE_TYPE),
   currency: z.enum(CURRENCIES),
-  exchangeRate: z.number().optional(),
+  exchangeRate: z.number().positive(),
 
   userId: z.string().nullable(),
   cashierId: z.string(),
@@ -51,7 +51,7 @@ export const SalePayloadSchema = z.object({
     currency: z.enum(CURRENCIES),
     amountPaid: z.number(),
     paymentMethod: z.enum(PAYMENT_METHODS),
-    exchangeRate: z.number().optional(),
+    exchangeRate: z.number().positive(),
     createdAt: z.string().optional(),
     reference: z.string().optional()
   })),
