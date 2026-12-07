@@ -2,11 +2,15 @@ import z from 'zod'
 import { ProductCodesRowSchema, ProductEventsRowSchema, ProductsRowSchema } from './dbSchemas'
 
 export const ProductCodeSchema = ProductCodesRowSchema.extend({
-  isMain: z.boolean().catch((ctx: unknown) => {
-    if (!ctx) return false
-    if (typeof ctx === 'number') return ctx === 1
-    return ctx === '1'
-  })
+  isMain: z.union([
+    z.boolean(),
+    z.literal(0),
+    z.literal(1),
+    z.literal('0'),
+    z.literal('1')
+  ]).transform((value) => (
+    value === true || value === 1 || value === '1'
+  ))
 })
 
 export const ProductSchema = ProductsRowSchema
