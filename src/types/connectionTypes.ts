@@ -9,6 +9,10 @@ export interface DatabaseStatement {
   args: InArgs
 }
 
+export interface CheckedDatabaseStatement extends DatabaseStatement {
+  expectedRowsAffected: number
+}
+  
 export type DatabaseStatements = Array<DatabaseStatement>
 
 export interface SuccessInsertionResult {

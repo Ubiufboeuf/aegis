@@ -4,7 +4,7 @@ import { SaleDetailSchema, SalePaymentSchema, SaleSchema } from '@/schemas/sales
 import type { GetSalesRequestQuery, PaymentMethod, PaymentMethods, Sale, SaleDetail, SaleFull, SaleInclude, SaleIncludeOption, SalePayload, SalePayment, SalesExtendedQueryOptions, SalesServiceResult, SaleWithDetails, SaleWithPayments } from '@/types/salesTypes'
 import { createCursor, createPagination } from './cursorService'
 import type { InArgs, InStatement } from '@libsql/client'
-import type { DatabaseStatements, InsertionResult } from '@/types/connectionTypes'
+import type { CheckedDatabaseStatement, DatabaseStatements, InsertionResult } from '@/types/connectionTypes'
 import { indexArray } from '@/lib/indexArray'
 import { isEveryEnabled, isSomeEnabled, toEnableAll } from '@/utils/objects'
 import { PAYMENT_METHODS } from '@/lib/constants/paymentsConstants'
@@ -321,7 +321,7 @@ export async function getSaleById (id: string, include: SaleInclude): Promise<Sa
   return sale
 }
 
-function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
+function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
   /* Sales */
   const salesArgs: InArgs = [
     sale.id,
@@ -432,22 +432,56 @@ function getCreateSaleStatements (sale: SaleFull): DatabaseStatements {
     VALUES ${detailsPlaceholders.join(', ')}`
 
   /* Stock */
-  const stockStmts: DatabaseStatements = details.map((detail) => ({
-    sql: `
-      UPDATE products
-      SET stock = stock - ?
-      WHERE id = ?
-    `,
-    args: [detail.quantity, detail.productId]
-  }))
+  const quantitiesByProduct = new Map<string, number>()
 
-  const stmts: DatabaseStatements = [
-    { sql: salesQuery, args: salesArgs },
+  for (const detail of details) {
+    const quantity = quantitiesByProduct.get(detail.productId) ?? 0
+    const totalQuantity = quantity + detail.quantity
+
+    if (!Number.isFinite(totalQuantity)) {
+      throw new Error('Cantidad acumulada inválida')
+    }
+
+    quantitiesByProduct.set(detail.productId, totalQuantity)
+  }
+
+  const stockStmts: CheckedDatabaseStatement[] = Array.from(
+    quantitiesByProduct,
+    ([productId, quantity]) => ({
+      sql: `
+        UPDATE products
+        SET stock = stock - ?
+        WHERE id = ?
+      `,
+      args: [quantity, productId],
+      expectedRowsAffected: 1
+    })
+  )
+
+  const stmts: CheckedDatabaseStatement[] = [
+    {
+      sql: salesQuery,
+      args: salesArgs,
+      expectedRowsAffected: 1
+    },
     ...stockStmts
   ]
-  
-  if (payments.length > 0) stmts.push({ sql: paymentsQuery, args: paymentsArgs })
-  if (details.length > 0) stmts.push({ sql: detailsQuery, args: detailsArgs })
+
+  if (payments.length > 0) {
+    stmts.push({
+      sql: paymentsQuery,
+      args: paymentsArgs,
+      expectedRowsAffected: payments.length
+    })
+  }
+
+  if (details.length > 0) {
+    stmts.push({
+      sql: detailsQuery,
+      args: detailsArgs,
+      expectedRowsAffected: details.length
+    })
+  }
 
   return stmts
 }
@@ -462,13 +496,38 @@ export async function createSaleByPayload (payload: SalePayload): Promise<Insert
   }
 
   const stmts = getCreateSaleStatements(sale)
+  const transaction = await db.transaction('write')
 
-  // const result = await db.execute('INSERT INTO sales VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', args)
-  const batchResult = await db.batch(stmts)
-  console.log(batchResult)
+  try {
+    const results = await transaction.batch(
+      stmts.map(({ sql, args }) => ({ sql, args }))
+    )
 
-  return {
-    success: true
+    for (const [index, stmt] of stmts.entries()) {
+      const result = results[index]
+
+      if (result?.rowsAffected !== stmt.expectedRowsAffected) {
+        throw new Error(
+          `Escritura incorrecta en la sentencia ${index + 1}: ` +
+          `se esperaban ${stmt.expectedRowsAffected} filas, ` +
+          `se afectaron ${result?.rowsAffected ?? 0}`
+        )
+      }
+    }
+
+    await transaction.commit()
+
+    return {
+      success: true
+    }
+  } catch (error) {
+    if (!transaction.closed) {
+      await transaction.rollback()
+    }
+
+    throw error
+  } finally {
+    transaction.close()
   }
 }
 
