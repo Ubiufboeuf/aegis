@@ -54,8 +54,8 @@ export const SalesRowSchema = z.object({
   paymentStatus: z.enum(SALE_PAYMENT_STATUS),
   documentType: z.enum(SALE_DOCUMENT_TYPE),
   saleType: z.enum(SALE_TYPE),
-  documentSerie: z.string(),
-  documentNumber: z.string(),
+  documentSerie: z.string().nullable(),
+  documentNumber: z.string().nullable(),
   clientId: z.string().nullable(),
   userId: z.string().nullable()
 })

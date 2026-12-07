@@ -493,8 +493,8 @@ function structureSaleByPayload (payload: SalePayload): SaleFull | null {
       unitPriceAtMoment: d.unitPriceAtMoment,
       snapshot: JSON.parse(d.snapshot)
     })),
-    documentNumber: 'null',
-    documentSerie: 'null',
+    documentNumber: null,
+    documentSerie: null,
     documentType: payload.documentType,
     generalDiscount: payload.generalDiscount,
     generalDiscountType: payload.generalDiscountType,
