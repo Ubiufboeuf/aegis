@@ -43,21 +43,26 @@ export const SalePayloadSchema = z.object({
   total: z.int().nonnegative(),
 
   details: z.array(z.object({
-    productId: z.string(),
-    quantity: z.number(),
-    unitPriceAtMoment: z.number(),
-    ivaRate: z.number(),
-    discount: z.number(),
+    productId: z.uuid({ version: 'v4' }),
+    quantity: z.number().positive(),
+    unitPriceAtMoment: z.int().nonnegative(),
+    ivaRate: z.union([
+      z.literal(0),
+      z.literal(10),
+      z.literal(22)
+    ]),
+    discount: z.int().min(0).max(100),
+    discountType: z.literal('%'),
     currency: z.enum(CURRENCIES),
     snapshot: z.string()
-  })),
+  })).min(1),
 
   payments: z.array(z.object({
     currency: z.enum(CURRENCIES),
-    amountPaid: z.number(),
+    amountPaid: z.int().positive(),
     paymentMethod: z.enum(PAYMENT_METHODS),
     exchangeRate: z.number().positive(),
-    createdAt: z.string().optional(),
+    createdAt: z.iso.datetime().optional(),
     reference: z.string().optional()
   })),
 

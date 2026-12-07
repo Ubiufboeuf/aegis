@@ -5,7 +5,7 @@ import { createSaleByPayload, getSaleById, getSaleIncludeOptions, getSalesQueryO
 import type { GetSaleRequest, GetSalesRequest } from '@/types/salesTypes'
 import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
-import { isValidSalePayload } from '@/validations/saleValidations'
+import { validateSaleAmounts, validateSaleProducts } from '@/validations/saleValidations'
 import type { Request, Response } from 'express'
 
 export async function getSales (req: GetSalesRequest, res: Response) {
@@ -37,22 +37,47 @@ export async function getSales (req: GetSalesRequest, res: Response) {
 }
 
 export async function createSale (req: Request, res: Response) {
-  const body = await getBody(req)
+  let json: unknown
 
-  const json = JSON.parse(String(body))
+  try {
+    const body = await getBody(req)
+    json = JSON.parse(String(body))
+  } catch {
+    return failure(res, 'JSON inválido', { status: 400 })
+  }
 
-  if (!isValidSalePayload(json)) {
+  const validation = SalePayloadSchema.safeParse(json)
+
+  if (!validation.success) {
     return failure(res, 'Payload de la venta inválido', { status: 400 })
   }
 
-  const payload = SalePayloadSchema.safeParse(json).data!
-  const result = await createSaleByPayload(payload)
+  const payload = validation.data
+  const amountsError = validateSaleAmounts(payload)
 
-  if (!result.success) {
-    return failure(res, result.message)  
+  if (amountsError) {
+    return failure(res, amountsError, { status: 400 })
   }
 
-  return success(res, result)
+  try {
+    const productsError = await validateSaleProducts(payload)
+
+    if (productsError) {
+      return failure(res, productsError, { status: 400 })
+    }
+
+    const result = await createSaleByPayload(payload)
+
+    if (!result.success) {
+      return failure(res, result.message)
+    }
+
+    return success(res, result)
+  } catch (err) {
+    console.error('Error al registrar la venta:', err)
+
+    return failure(res, 'No se pudo confirmar el registro de la venta', { status: 500 })
+  }
 }
 
 export async function getSale (req: GetSaleRequest, res: Response) {
