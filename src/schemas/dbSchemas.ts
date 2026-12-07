@@ -1,7 +1,7 @@
 import { CURRENCIES } from '@/lib/constants/currenciesConstants'
 import { PAYMENT_METHODS } from '@/lib/constants/paymentsConstants'
 import { PRODUCT_EVENT_LIST, PRODUCT_VALID_CODES } from '@/lib/constants/productsConstants'
-import { DEFAULT_IVA_RATE, SALE_DOCUMENT_TYPE, SALE_PAYMENT_STATUS, SALE_STATUS, SALE_TYPE } from '@/lib/constants/salesConstants'
+import { DEFAULT_IVA_RATE, DISCOUNT_TYPES, SALE_DOCUMENT_TYPE, SALE_PAYMENT_STATUS, SALE_STATUS, SALE_TYPE } from '@/lib/constants/salesConstants'
 import z from 'zod'
 
 export const ProductsRowSchema = z.object({
@@ -41,7 +41,9 @@ export const SalesRowSchema = z.object({
   lastModified: z.iso.datetime(),
   total: z.int(),
   totalDiscount: z.int().default(0),
-  generalDiscount: z.int().default(0),
+  generalDiscount: z.number().nonnegative(),
+  generalDiscountType: z.enum(DISCOUNT_TYPES),
+  generalDiscountAmount: z.int().nonnegative(),
   subtotal: z.int().nonnegative(),
   taxableNet: z.int().nonnegative(),
   exemptNet: z.int().nonnegative(),

@@ -18,3 +18,5 @@ export const SALE_DOCUMENT_CONFIG = {
     code: '111'
   }
 } as const
+
+export const DISCOUNT_TYPES = ['%', '$'] as const

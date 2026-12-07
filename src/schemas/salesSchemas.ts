@@ -1,6 +1,6 @@
 import z from 'zod'
 import { SaleDetailsRowSchema, SalePaymentsRowSchema, SalesRowSchema } from './dbSchemas'
-import { SALE_DOCUMENT_TYPE, SALE_TYPE } from '@/lib/constants/salesConstants'
+import { DISCOUNT_TYPES, SALE_DOCUMENT_TYPE, SALE_TYPE } from '@/lib/constants/salesConstants'
 import { CURRENCIES } from '@/lib/constants/currenciesConstants'
 import { PAYMENT_METHODS } from '@/lib/constants/paymentsConstants'
 import { ProductWithCodesSchema } from './productsSchemas'
@@ -34,7 +34,9 @@ export const SalePayloadSchema = z.object({
 
   subtotal: z.int().nonnegative(),
   totalDiscount: z.int().nonnegative(),
-  generalDiscount: z.int().nonnegative(),
+  generalDiscount: z.number().nonnegative(),
+  generalDiscountType: z.enum(DISCOUNT_TYPES),
+  generalDiscountAmount: z.int().nonnegative(),
   taxableNet: z.int().nonnegative(),
   exemptNet: z.int().nonnegative(),
   ivaAmount: z.int().nonnegative(),
@@ -61,3 +63,19 @@ export const SalePayloadSchema = z.object({
 
   notes: z.string().optional()
 })
+.refine(
+  (sale) => sale.generalDiscountType === '%'
+    ? sale.generalDiscount <= 100
+    : Number.isSafeInteger(sale.generalDiscount),
+  {
+    message: 'Valor del descuento general inválido',
+    path: ['generalDiscount']
+  }
+)
+.refine(
+  (sale) => sale.generalDiscountAmount <= sale.totalDiscount,
+  {
+    message: 'Importe del descuento general inválido',
+    path: ['generalDiscountAmount']
+  }
+)
