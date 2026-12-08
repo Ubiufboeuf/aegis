@@ -1,12 +1,4 @@
-import {
-  beforeAll,
-  beforeEach,
-  afterEach,
-  afterAll,
-  describe,
-  expect,
-  test
-} from 'bun:test'
+import { beforeAll, beforeEach, afterEach, afterAll, describe, expect, test } from 'bun:test'
 
 import { connectToDB, db } from '@/config/db'
 import { createSaleByPayload } from '@/services/salesService'
@@ -21,9 +13,7 @@ beforeAll(async () => {
 
   await connectToDB()
 
-  const result = await db.execute(
-    'SELECT id FROM products LIMIT 1'
-  )
+  const result = await db.execute('SELECT id FROM products LIMIT 1')
 
   productId = String(result.rows[0]?.id)
 })
@@ -38,6 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await db.execute('DROP TRIGGER IF EXISTS test_ignore_stock')
   await db.execute('DROP TRIGGER IF EXISTS test_fail_detail')
+  await db.execute('DROP TRIGGER IF EXISTS test_fail_movement')
 })
 
 afterAll(() => {
@@ -96,6 +87,7 @@ async function getState () {
         (SELECT COUNT(*) FROM sales) AS sales,
         (SELECT COUNT(*) FROM saleDetails) AS details,
         (SELECT COUNT(*) FROM salePayments) AS payments,
+        (SELECT COUNT(*) FROM stockMovements) AS movements,
         (SELECT stock FROM products WHERE id = ?) AS stock
     `,
     args: [productId]
@@ -105,6 +97,7 @@ async function getState () {
     sales: Number(result.rows[0]?.sales),
     details: Number(result.rows[0]?.details),
     payments: Number(result.rows[0]?.payments),
+    movements: Number(result.rows[0]?.movements),
     stock: Number(result.rows[0]?.stock)
   }
 }
@@ -121,6 +114,7 @@ describe('Atomicidad de ventas', () => {
       sales: before.sales + 1,
       details: before.details + 1,
       payments: before.payments + 1,
+      movements: before.movements + 1,
       stock: 8
     })
   })
@@ -138,6 +132,7 @@ describe('Atomicidad de ventas', () => {
       sales: before.sales + 1,
       details: before.details + 2,
       payments: before.payments + 1,
+      movements: before.movements + 1,
       stock: 6.25
     })
   })
@@ -173,6 +168,53 @@ describe('Atomicidad de ventas', () => {
     await db.execute(`
       CREATE TRIGGER test_fail_detail
       BEFORE INSERT ON saleDetails
+      BEGIN
+        SELECT RAISE(ABORT, 'Error de prueba');
+      END
+    `)
+
+    const before = await getState()
+
+    await expect(
+      createSaleByPayload(createPayload(2))
+    ).rejects.toThrow()
+
+    expect(await getState()).toEqual(before)
+  })
+
+  test('Registra correctamente el movimiento de stock', async () => {
+    await createSaleByPayload(createPayload(2.5, 1.25))
+
+    const result = await db.execute({
+      sql: `
+        SELECT
+          sm.quantityDelta,
+          sm.stockBefore,
+          sm.stockAfter,
+          sm.type,
+          s.id AS saleId
+        FROM stockMovements sm
+        INNER JOIN sales s ON s.id = sm.saleId
+        WHERE sm.productId = ?
+        ORDER BY sm.rowid DESC
+        LIMIT 1
+      `,
+      args: [productId]
+    })
+
+    const movement = result.rows[0]
+
+    expect(movement?.type).toBe('SALE')
+    expect(movement?.quantityDelta).toBe(-3.75)
+    expect(movement?.stockBefore).toBe(10)
+    expect(movement?.stockAfter).toBe(6.25)
+    expect(movement?.saleId).toBeTruthy()
+  })
+
+  test('Revierte si falla el movimiento de stock', async () => {
+    await db.execute(`
+      CREATE TRIGGER test_fail_movement
+      BEFORE INSERT ON stockMovements
       BEGIN
         SELECT RAISE(ABORT, 'Error de prueba');
       END

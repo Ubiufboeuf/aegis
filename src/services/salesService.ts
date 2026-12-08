@@ -445,9 +445,37 @@ function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
     quantitiesByProduct.set(detail.productId, totalQuantity)
   }
 
-  const stockStmts: CheckedDatabaseStatement[] = Array.from(
-    quantitiesByProduct,
-    ([productId, quantity]) => ({
+  const stockStmts: CheckedDatabaseStatement[] = []
+
+  for (const [productId, quantity] of quantitiesByProduct) {
+    stockStmts.push({
+      sql: `
+        INSERT INTO stockMovements (
+          id,
+          productId,
+          saleId,
+          type,
+          quantityDelta,
+          stockBefore,
+          stockAfter,
+          createdAt
+        )
+        SELECT ?, id, ?, 'SALE', -?, stock, stock - ?, ?
+        FROM products
+        WHERE id = ?
+      `,
+      args: [
+        crypto.randomUUID(),
+        sale.id,
+        quantity,
+        quantity,
+        sale.createdAt,
+        productId
+      ],
+      expectedRowsAffected: 1
+    })
+
+    stockStmts.push({
       sql: `
         UPDATE products
         SET stock = stock - ?
@@ -456,7 +484,7 @@ function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
       args: [quantity, productId],
       expectedRowsAffected: 1
     })
-  )
+  }
 
   const stmts: CheckedDatabaseStatement[] = [
     {
