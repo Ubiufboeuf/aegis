@@ -1,7 +1,7 @@
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
 import type { CreateProduct, CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, StrictCreateProduct } from '@/types/productsTypes'
-import type { InArgs, InStatement, Row } from '@libsql/client'
+import type { Client, InArgs, InStatement, Row, Transaction } from '@libsql/client'
 import { createCursor, createPagination, getVisibleRows } from './cursorService'
 import { ProductsRowSchema } from '@/schemas/dbSchemas'
 import { ProductCodeSchema, ProductSchema } from '@/schemas/productsSchemas'
@@ -195,9 +195,9 @@ function getProductStatements (options: ProductQueryOptions): DatabaseStatements
   return stmts
 }
 
-export async function getProductById ({ id, include, ...rest }: ProductQueryOptions): Promise<Product | undefined> {
+export async function getProductById ({ id, include, ...rest }: ProductQueryOptions, connection: Client | Transaction = db): Promise<Product | undefined> {
   const stmts = getProductStatements({ id, include, ...rest })
-  const batchResult = await db.batch(stmts)
+  const batchResult = await connection.batch(stmts)
 
   let resultIdx = 0
   const productResult = batchResult[resultIdx++]
