@@ -12,7 +12,7 @@ export const corsMiddleware = ({ acceptedOrigins = [] }: { acceptedOrigins?: str
 
     if (isPreflight) {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE')
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key')
       res.status(204).end()
       return
     }

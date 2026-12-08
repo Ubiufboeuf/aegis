@@ -5,8 +5,8 @@ import { createSaleByPayload, getSaleById, getSaleIncludeOptions, getSalesQueryO
 import type { GetSaleRequest, GetSalesRequest } from '@/types/salesTypes'
 import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
-import { validateSaleAmounts, validateSaleProducts } from '@/validations/saleValidations'
 import type { Request, Response } from 'express'
+import z from 'zod'
 
 export async function getSales (req: GetSalesRequest, res: Response) {
   let options
@@ -37,6 +37,14 @@ export async function getSales (req: GetSalesRequest, res: Response) {
 }
 
 export async function createSale (req: Request, res: Response) {
+  const requestIdValidation = z.uuid({ version: 'v4'}).safeParse(req.header('Idempotency-Key'))
+
+  if (!requestIdValidation.success) {
+    return failure(res, 'Identificador de operación inválido', { status: 400 })
+  }
+
+  const requestId = requestIdValidation.data.toLowerCase()
+
   let json: unknown
 
   try {
@@ -47,33 +55,21 @@ export async function createSale (req: Request, res: Response) {
   }
 
   const validation = SalePayloadSchema.safeParse(json)
-
   if (!validation.success) {
-    return failure(res, 'Payload de la venta inválido', { status: 400 })
-  }
-
-  const payload = validation.data
-  const amountsError = validateSaleAmounts(payload)
-
-  if (amountsError) {
-    return failure(res, amountsError, { status: 400 })
+    return failure(res, 'Payload de la venta inválido', {
+      status: 400
+    })
   }
 
   try {
-    const productsError = await validateSaleProducts(payload)
-
-    if (productsError) {
-      return failure(res, productsError, { status: 400 })
-    }
-
-    const result = await createSaleByPayload(payload)
-
-    if (!result.success) {
-      return failure(res, result.message)
-    }
+    const result = await createSaleByPayload(validation.data, requestId)
 
     return success(res, result)
   } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, { status: err.statusCode })
+    }
+
     console.error('Error al registrar la venta:', err)
 
     return failure(res, 'No se pudo confirmar el registro de la venta', { status: 500 })

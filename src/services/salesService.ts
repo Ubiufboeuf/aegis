@@ -4,7 +4,7 @@ import { SaleDetailSchema, SalePaymentSchema, SaleSchema } from '@/schemas/sales
 import type { GetSalesRequestQuery, PaymentMethod, PaymentMethods, Sale, SaleDetail, SaleFull, SaleInclude, SaleIncludeOption, SalePayload, SalePayment, SalesExtendedQueryOptions, SalesServiceResult, SaleWithDetails, SaleWithPayments } from '@/types/salesTypes'
 import { createCursor, createPagination } from './cursorService'
 import type { InArgs, InStatement } from '@libsql/client'
-import type { CheckedDatabaseStatement, DatabaseStatements, InsertionResult } from '@/types/connectionTypes'
+import type { CheckedDatabaseStatement, DatabaseStatements } from '@/types/connectionTypes'
 import { indexArray } from '@/lib/indexArray'
 import { isEveryEnabled, isSomeEnabled, toEnableAll } from '@/utils/objects'
 import { PAYMENT_METHODS } from '@/lib/constants/paymentsConstants'
@@ -12,6 +12,8 @@ import { SALE_INCLUDE } from '@/lib/constants/salesConstants'
 import { HttpError } from '@/errors/HttpError'
 import { Temporal } from 'temporal-polyfill'
 import { SaleDetailsRowSchema } from '@/schemas/dbSchemas'
+import { getSaleRequestHash } from '@/lib/saleIdempotency'
+import { validateSaleAmounts, validateSaleProducts } from '@/validations/saleValidations'
 
 export function getSalePaymentMethod (query: GetSalesRequestQuery): PaymentMethods {
   const methods: Record<string, boolean> = {}
@@ -321,7 +323,7 @@ export async function getSaleById (id: string, include: SaleInclude): Promise<Sa
   return sale
 }
 
-function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
+function getCreateSaleStatements (sale: SaleFull, requestId: string, requestHash: string): CheckedDatabaseStatement[] {
   /* Sales */
   const salesArgs: InArgs = [
     sale.id,
@@ -345,7 +347,9 @@ function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
     sale.documentSerie,
     sale.documentNumber,
     sale.clientId,
-    sale.userId
+    sale.userId,
+    requestId,
+    requestHash
   ]
   const salesQuery = `
     INSERT INTO sales (
@@ -370,7 +374,9 @@ function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
       documentSerie,
       documentNumber,
       clientId,
-      userId
+      userId,
+      requestId,
+      requestHash
     )
     VALUES (${salesArgs.map(() => '?').join(', ')})
   `
@@ -514,19 +520,54 @@ function getCreateSaleStatements (sale: SaleFull): CheckedDatabaseStatement[] {
   return stmts
 }
 
-export async function createSaleByPayload (payload: SalePayload): Promise<InsertionResult> {
-  const sale = structureSaleByPayload(payload)
-  if (!sale) {
-    return {
-      success: false,
-      message: 'Payload inválido'
-    }
-  }
-
-  const stmts = getCreateSaleStatements(sale)
+export async function createSaleByPayload (payload: SalePayload, requestId: string): Promise<{ success: true; saleId: string }> {
+  const requestHash = getSaleRequestHash(payload)
   const transaction = await db.transaction('write')
 
   try {
+    const existing = await transaction.execute({
+      sql: `
+        SELECT id, requestHash
+        FROM sales
+        WHERE requestId = ?
+      `,
+      args: [requestId]
+    })
+
+    const previousSale = existing.rows[0]
+    if (previousSale) {
+      if (previousSale.requestHash !== requestHash) {
+        throw new HttpError(
+          'La operación ya existe con datos diferentes',
+          null,
+          409
+        )
+      }
+
+      await transaction.rollback()
+
+      return {
+        success: true,
+        saleId: String(previousSale.id)
+      }
+    }
+
+    const amountsError = validateSaleAmounts(payload)
+    if (amountsError) {
+      throw new HttpError(amountsError, null, 400)
+    }
+
+    const productsError = await validateSaleProducts(payload, transaction)
+    if (productsError) {
+      throw new HttpError(productsError, null, 400)
+    }
+
+    const sale = structureSaleByPayload(payload)
+    if (!sale) {
+      throw new HttpError('Payload inválido', null, 400)
+    }
+
+    const stmts = getCreateSaleStatements(sale, requestId, requestHash)
     const results = await transaction.batch(
       stmts.map(({ sql, args }) => ({ sql, args }))
     )
@@ -546,7 +587,8 @@ export async function createSaleByPayload (payload: SalePayload): Promise<Insert
     await transaction.commit()
 
     return {
-      success: true
+      success: true,
+      saleId: sale.id
     }
   } catch (error) {
     if (!transaction.closed) {

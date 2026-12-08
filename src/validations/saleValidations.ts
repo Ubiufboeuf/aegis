@@ -3,6 +3,7 @@ import { calculateSaleSummary } from '@/lib/sales'
 import { convertToCurrency, getExchangeRate } from '@/lib/currencies'
 import { DEFAULT_CURRENCY } from '@/lib/constants/currenciesConstants'
 import { getProductById } from '@/services/productsService'
+import type { Transaction } from '@libsql/client'
 
 export function validateSaleAmounts (payload: SalePayload): string | null {
   if (payload.exchangeRate !== getExchangeRate(payload.currency)) {
@@ -55,7 +56,7 @@ export function validateSaleAmounts (payload: SalePayload): string | null {
   return null
 }
 
-export async function validateSaleProducts (payload: SalePayload): Promise<string | null> {
+export async function validateSaleProducts (payload: SalePayload, transaction: Transaction): Promise<string | null> {
   const products = new Map<string, string>()
 
   for (const detail of payload.details) {
@@ -66,7 +67,7 @@ export async function validateSaleProducts (payload: SalePayload): Promise<strin
           codes: true,
           events: false
         }
-      })
+      }, transaction)
 
       if (!product) {
         return `Producto inexistente: ${detail.productId}`
