@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, afterEach, afterAll, describe, expect, test } from 'bun:test'
 
 import { connectToDB, db } from '@/config/db'
-import { createSaleByPayload } from '@/services/salesService'
+import { createSaleByPayload as createSale } from '@/services/salesService'
 import type { SalePayload } from '@/types/salesTypes'
 
 let productId: string
@@ -100,6 +100,10 @@ async function getState () {
     movements: Number(result.rows[0]?.movements),
     stock: Number(result.rows[0]?.stock)
   }
+}
+
+function createSaleByPayload (payload: SalePayload, requestId = crypto.randomUUID()) {
+  return createSale(payload, requestId)
 }
 
 describe('Atomicidad de ventas', () => {
@@ -226,6 +230,114 @@ describe('Atomicidad de ventas', () => {
       createSaleByPayload(createPayload(2))
     ).rejects.toThrow()
 
+    expect(await getState()).toEqual(before)
+  })
+})
+
+describe('Idempotencia de ventas', () => {
+  test('Repetir una operación devuelve la misma venta', async () => {
+    const requestId = crypto.randomUUID()
+    const payload = createPayload(2)
+
+    const first = await createSaleByPayload(payload, requestId)
+    const before = await getState()
+
+    const second = await createSaleByPayload(payload, requestId)
+
+    expect(first.saleId).toBeTruthy()
+    expect(second).toEqual(first)
+    expect(await getState()).toEqual(before)
+  })
+
+  test('Rechaza una clave reutilizada con otros datos', async () => {
+    const requestId = crypto.randomUUID()
+
+    await createSaleByPayload(createPayload(2), requestId)
+
+    const before = await getState()
+
+    await expect(
+      createSaleByPayload(createPayload(3), requestId)
+    ).rejects.toMatchObject({
+      statusCode: 409
+    })
+
+    expect(await getState()).toEqual(before)
+  })
+
+  test('Permite ventas idénticas con claves distintas', async () => {
+    const before = await getState()
+
+    const first = await createSaleByPayload(createPayload(2))
+    const second = await createSaleByPayload(createPayload(2))
+
+    expect(first.saleId).not.toBe(second.saleId)
+
+    expect(await getState()).toEqual({
+      sales: before.sales + 2,
+      details: before.details + 2,
+      payments: before.payments + 2,
+      movements: before.movements + 2,
+      stock: 6
+    })
+  })
+
+  test('Permite reintentar una operación revertida', async () => {
+    const requestId = crypto.randomUUID()
+    const payload = createPayload(2)
+    const before = await getState()
+
+    await db.execute(`
+      CREATE TRIGGER test_fail_detail
+      BEFORE INSERT ON saleDetails
+      BEGIN
+        SELECT RAISE(ABORT, 'Error de prueba');
+      END
+    `)
+
+    await expect(
+      createSaleByPayload(payload, requestId)
+    ).rejects.toThrow()
+
+    expect(await getState()).toEqual(before)
+
+    await db.execute('DROP TRIGGER test_fail_detail')
+
+    const result = await createSaleByPayload(payload, requestId)
+
+    expect(result.success).toBe(true)
+
+    expect(await getState()).toEqual({
+      sales: before.sales + 1,
+      details: before.details + 1,
+      payments: before.payments + 1,
+      movements: before.movements + 1,
+      stock: 8
+    })
+  })
+
+  test('Ignora diferencias en snapshots al reintentar', async () => {
+    const requestId = crypto.randomUUID()
+
+    const first = await createSaleByPayload(
+      createPayload(2),
+      requestId
+    )
+
+    const before = await getState()
+    const payload = createPayload(2)
+    const detail = payload.details[0]
+
+    if (!detail) throw new Error('El payload no contiene detalles')
+
+    detail.snapshot = JSON.stringify({
+      stock: 999,
+      title: 'Snapshot diferente'
+    })
+
+    const second = await createSaleByPayload(payload, requestId)
+
+    expect(second).toEqual(first)
     expect(await getState()).toEqual(before)
   })
 })
