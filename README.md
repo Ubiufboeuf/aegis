@@ -1,70 +1,97 @@
 # Aegis
 
-## Sobre el Proyecto
+**Español** · [English](README.en.md)
 
-Aegis es el servidor backend centralizado para [Zenith](https://zenith-delta-dusky.vercel.app) y [Nova](https://nova-one-black.vercel.app/), diseñado para gestionar la lógica de negocio y los servicios compartidos de ambos sistemas.
+Aegis es el servidor backend centralizado de [Zenith](https://github.com/Ubiufboeuf/zenith) y [Nova](https://github.com/Ubiufboeuf/nova). Expone una API REST modular y desacoplada que centraliza la lógica de negocio, la validación y la persistencia de datos.
 
-Desarrollado con Bun, Express.js y TypeScript, proporciona una arquitectura modular para la gestión de productos, inventario, ventas y otros servicios. Utiliza Zod para la validación de datos y LibSQL (Turso) para la persistencia.
+El proyecto se encuentra en desarrollo activo.
 
-## Stack Tecnológico
+## Funcionalidades
+
+- Consulta, creación y búsqueda de productos por códigos y filtros.
+- Registro y consulta de ventas con soporte multidivisa, impuestos, descuentos y pagos mixtos.
+- Registro transaccional de ventas, detalles, pagos y movimientos de inventario.
+- Idempotencia en el registro de ventas para evitar duplicados durante los reintentos.
+- Validación de datos y reglas de negocio en el servidor.
+- Indicadores comerciales para el panel principal.
+
+## Stack tecnológico
 
 - **Runtime:** Bun
 - **Framework:** Express.js
-- **Base de datos:** LibSQL / Turso
-- **Validación de esquemas:** Zod
 - **Lenguaje:** TypeScript
+- **Base de datos:** libSQL (Turso)
+- **Validación:** Zod
 
-## Configuración y Ejecución Local
+## Arquitectura
 
-### Prerrequisitos
+Aegis organiza la API en rutas, controladores, servicios y esquemas de validación. Esto permite que los clientes evolucionen de forma independiente sin duplicar la lógica de negocio.
 
-- Tener instalado Bun o pnpm.
+| Aplicación | Responsabilidad |
+| --- | --- |
+| [Zenith](https://github.com/Ubiufboeuf/zenith) | Gestión comercial, punto de venta e inventario. |
+| [Nova](https://github.com/Ubiufboeuf/nova) | Plataforma de comercio electrónico. |
+| Aegis | API, reglas de negocio y persistencia compartida. |
+
+## Desarrollo local
 
 ### 1. Clonar e instalar dependencias
+
+Requiere Bun.
 
 ```sh
 git clone --depth 1 https://github.com/Ubiufboeuf/aegis
 cd aegis
-bun install # o pnpm install
+bun install
 ```
 
-### 2. Configurar las Variables de Entorno
+### 2. Configurar el entorno
 
-Crea un archivo `.env` con las variables necesarias para el entorno de desarrollo o producción:
+Crea un archivo `.env` en la raíz del proyecto:
 
 ```dotenv
-TURSO_DATABASE_URL='tu_url_de_turso'
-TURSO_AUTH_TOKEN='tu_token_de_turso'
-LOCAL_DATABASE_URL='file:zenith.db'
-
 PORT=8080
-DB='local' # o 'prod'. Indica qué BD usar
+DB=local
+LOCAL_DATABASE_URL=file:zenith.db
 
-ENV_ORIGINS='http://localhost:5173'
+ENV_ORIGINS=http://localhost:5173
+
+TURSO_DATABASE_URL=
+TURSO_AUTH_TOKEN=
 ```
 
-### 3. Ejecutar en modo desarrollo
+Con `DB=local`, Aegis utiliza un archivo de base de datos local. Antes de iniciar el servidor, carga el esquema SQL vigente en `zenith.db`; Aegis no lo inicializa automáticamente. El esquema se mantiene por separado del repositorio.
 
-Para iniciar el servidor en desarrollo, ejecuta:
+Para utilizar Turso, establece `DB=prod` y completa `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
+
+`ENV_ORIGINS` admite varios orígenes separados por espacios.
+
+### 3. Iniciar el servidor
 
 ```sh
 bun run dev
 ```
 
-## Arquitectura
+La API estará disponible en `http://localhost:8080` con los módulos `/products`, `/sales` y `/dashboard`.
 
-Aegis centraliza los servicios compartidos por Zenith y Nova, permitiendo que ambas aplicaciones utilicen una misma fuente de datos sin duplicar la lógica de negocio.
+### 4. Pruebas
 
-- **Zenith:** Sistema de gestión comercial, inventario y punto de venta.
-- **Nova:** Plataforma de comercio electrónico.
-- **Aegis:** Servidor encargado de procesar solicitudes, aplicar reglas de negocio y gestionar la persistencia de datos.
+Para ejecutar las pruebas de registro de ventas, configura una base de datos local de pruebas con el esquema y productos de prueba:
 
-Esta arquitectura permite desarrollar y desplegar los clientes de forma independiente, manteniendo una lógica de negocio centralizada y extensible.
+```sh
+bun test tests/sales
+```
+
+Estas pruebas modifican datos. No deben ejecutarse sobre una base de datos de producción.
 
 ## Despliegue
 
-Aegis está preparado para ejecutarse en entornos cloud mediante contenedores. Actualmente se encuentra desplegado en Railway, utilizando Turso como base de datos de producción.
+Aegis se despliega en Railway y utiliza Turso para la persistencia en producción. El comando de inicio es:
+
+```sh
+bun run start
+```
 
 ## Licencia
 
-Este proyecto está bajo la licencia [MIT](LICENSE.md).
+Este proyecto está bajo la licencia [MIT](https://github.com/Ubiufboeuf/aegis/blob/main/LICENSE.md).
