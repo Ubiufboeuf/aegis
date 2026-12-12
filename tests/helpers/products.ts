@@ -2,6 +2,9 @@ import type { Product } from '@/types/productsTypes'
 import { api } from '.'
 import { isValidProduct } from '@/validations/productsValidations'
 import { isValidProductsData } from './validations'
+import type { ProductsQuery } from '@/types/productsTypes'
+import { ProductSchema } from '@/schemas/productsSchemas'
+import z from 'zod'
 
 export async function getProducts ({ limit = 1, cursor = null }: { limit?: number | string, cursor?: string | null } = {}) {
   const data = await api(`/products?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`)
@@ -51,4 +54,22 @@ export async function getProductByCode (code: string, limit = 100) {
   }
 
   return data.products
+}
+
+const ProductsQueryResponseSchema = z.object({
+  success: z.literal(true),
+  products: z.array(ProductSchema),
+  nextCursor: z.string().nullable()
+})
+
+export async function queryProducts (query: Partial<ProductsQuery> = {}) {
+  const data = await api('/products', {
+    method: 'QUERY',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(query)
+  })
+
+  return ProductsQueryResponseSchema.parse(data)
 }

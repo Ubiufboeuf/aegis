@@ -17,6 +17,7 @@ import { toEnableAll } from '@/utils/objects'
 import { indexCodes, indexEvents } from '@/lib/indexArray'
 import { normalizeCodeRow, normalizeEventRow } from '@/lib/normalizers'
 import type { Pagination } from '@/types/cursorTypes'
+import { addListFilter, addPriceFilter } from '@/lib/sqlFilters'
 
 export function getProductsQueryOptions (query: GetProductsRequestQuery): ProductsQueryOptions {
   const pagination = createPagination(query)
@@ -61,7 +62,7 @@ export function getProductIncludeOptions (query: GetProductsRequestQuery | GetPr
 }
 
 function getProductsStatements (options: ProductsQueryOptions): DatabaseStatements {
-  const { cursor, limit, include, code } = options
+  const { cursor, limit, include, code, filters } = options
 
   const joins: string[] = []
   const conditions: string[] = []
@@ -77,6 +78,25 @@ function getProductsStatements (options: ProductsQueryOptions): DatabaseStatemen
     joins.push('productCodes pc ON pc.productId = p.id')
     conditions.push('pc.code = ?')
     productsArgs.push(code)
+  }
+
+  if (filters) {
+    addPriceFilter('p.costPrice', 'p.costCurrency',  filters.costPrice, conditions, productsArgs)
+    addPriceFilter('p.salePrice', 'p.saleCurrency', filters.salePrice, conditions, productsArgs)
+    addListFilter('p.costCurrency', filters.costCurrencies, conditions, productsArgs)
+    addListFilter('p.saleCurrency', filters.saleCurrencies, conditions, productsArgs)
+    addListFilter('p.category', filters.categories, conditions, productsArgs)
+    addListFilter('p.brand', filters.brands, conditions, productsArgs)
+
+    if (filters.stock?.min !== undefined) {
+      conditions.push('p.stock >= ?')
+      productsArgs.push(filters.stock.min)
+    }
+
+    if (filters.stock?.max !== undefined) {
+      conditions.push('p.stock <= ?')
+      productsArgs.push(filters.stock.max)
+    }
   }
 
   const whereClause = conditions.length > 0

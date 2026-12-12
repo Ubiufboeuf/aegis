@@ -1,5 +1,5 @@
 import type { ProductEventsRowSchema } from '@/schemas/dbSchemas'
-import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, StrictCreateProductSchema, ProductWithCodesSchema } from '@/schemas/productsSchemas'
+import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, StrictCreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema } from '@/schemas/productsSchemas'
 import type z from 'zod'
 import type { Cursor, Pagination, PaginationRequestQuery } from './cursorTypes'
 import type { Request } from 'express'
@@ -33,11 +33,16 @@ export interface GetProductRequestQuery extends PaginationRequestQuery {
   include?: string
 }
 
+// === Search ===
+export type ProductFilters = z.infer<typeof ProductFiltersSchema>
+export type ProductsQuery = z.infer<typeof ProductsQuerySchema>
+
 // === Props ===
 export interface ProductsQueryOptions extends Pagination {
   include: Record<ProductIncludeOption, boolean>
   code?: string
   since?: string
+  filters?: ProductFilters
 }
 
 export interface ProductQueryOptions {

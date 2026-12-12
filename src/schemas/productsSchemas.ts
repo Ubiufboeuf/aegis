@@ -1,5 +1,6 @@
 import z from 'zod'
 import { ProductCodesRowSchema, ProductEventsRowSchema, ProductsRowSchema } from './dbSchemas'
+import { CurrencyListSchema, PriceRangeSchema, QueryPaginationSchema, StockRangeSchema } from './filtersSchemas'
 
 export const ProductCodeSchema = ProductCodesRowSchema.extend({
   isMain: z.union([
@@ -47,4 +48,20 @@ export const StrictCreateProductSchema = CreateProductSchema.required({
   costCurrency: true,
   salePrice: true,
   saleCurrency: true
+})
+
+export const ProductFiltersSchema = z.strictObject({
+  costPrice: PriceRangeSchema.optional(),
+  salePrice: PriceRangeSchema.optional(),
+  costCurrencies: CurrencyListSchema.optional(),
+  saleCurrencies: CurrencyListSchema.optional(),
+  categories: z.array(z.string()).optional(),
+  brands: z.array(z.string()).optional(),
+  stock: StockRangeSchema.optional()
+})
+
+export const ProductsQuerySchema = QueryPaginationSchema.extend({
+  include: z.array(z.enum(['all', 'codes', 'events'])).optional(),
+  code: z.string().optional(),
+  filters: ProductFiltersSchema.optional()
 })
