@@ -1,6 +1,6 @@
 import type z from 'zod'
 import type { Cursor } from './cursorTypes'
-import type { SaleDetailSchema, SaleFullSchema, SalePayloadSchema, SalePaymentSchema, SaleSchema, SaleWithDetailsSchema, SaleWithPaymentsSchema } from '@/schemas/salesSchemas'
+import type { SaleDetailSchema, SaleFullSchema, SalePayloadSchema, SalePaymentSchema, SaleSchema, SalesFiltersSchema, SalesQuerySchema, SaleWithDetailsSchema, SaleWithPaymentsSchema } from '@/schemas/salesSchemas'
 import type { Request } from 'express'
 import type { Currency } from './currenciesTypes'
 import type { SALE_DOCUMENT_TYPE, SALE_INCLUDE, SALE_TYPE } from '@/lib/constants/salesConstants'
@@ -39,11 +39,15 @@ export interface SalesQueryOptions {
   currency?: Currency
 }
 
+export type SalesFilters = z.infer<typeof SalesFiltersSchema>
+export type SalesQuery = z.infer<typeof SalesQuerySchema>
+
 export interface SalesExtendedQueryOptions extends SalesQueryOptions {
   limit: number
   cursor: Cursor | null
   include: Record<SaleIncludeOption, boolean>
   paymentMethod: Record<PaymentMethod, boolean>
+  filters?: SalesFilters
 }
 
 export interface SalesServiceResult {

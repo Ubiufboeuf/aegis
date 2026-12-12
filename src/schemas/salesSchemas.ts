@@ -1,9 +1,10 @@
 import z from 'zod'
 import { SaleDetailsRowSchema, SalePaymentsRowSchema, SalesRowSchema } from './dbSchemas'
-import { DISCOUNT_TYPES, SALE_DOCUMENT_TYPE, SALE_TYPE } from '@/lib/constants/salesConstants'
+import { DISCOUNT_TYPES, SALE_DOCUMENT_TYPE, SALE_PAYMENT_STATUS, SALE_STATUS, SALE_TYPE } from '@/lib/constants/salesConstants'
 import { CURRENCIES } from '@/lib/constants/currenciesConstants'
 import { PAYMENT_METHODS } from '@/lib/constants/paymentsConstants'
 import { ProductWithCodesSchema } from './productsSchemas'
+import { CurrencyListSchema, PriceRangeSchema, QueryPaginationSchema } from './filtersSchemas'
 
 export const SaleSchema = SalesRowSchema
 
@@ -84,3 +85,29 @@ export const SalePayloadSchema = z.object({
     path: ['generalDiscountAmount']
   }
 )
+
+export const SalesFiltersSchema = z.strictObject({
+  since: z.iso.datetime({ precision: 3 }).optional(),
+  until: z.iso.datetime({ precision: 3 }).optional(),
+
+  currencies: CurrencyListSchema.optional(),
+  total: PriceRangeSchema.optional(),
+
+  paymentMethods: z.array(z.enum(PAYMENT_METHODS)).optional(),
+  statuses: z.array(z.enum(SALE_STATUS)).optional(),
+  paymentStatuses: z.array(z.enum(SALE_PAYMENT_STATUS)).optional(),
+  documentTypes: z.array(z.enum(SALE_DOCUMENT_TYPE)).optional(),
+  saleTypes: z.array(z.enum(SALE_TYPE)).optional()
+}).refine(
+  ({ since, until }) => (
+    since === undefined ||
+    until === undefined ||
+    since < until
+  ),
+  { message: 'La fecha inicial debe ser anterior a la final' }
+)
+
+export const SalesQuerySchema = QueryPaginationSchema.extend({
+  include: z.array(z.enum(['all', 'payments', 'details'])).optional(),
+  filters: SalesFiltersSchema.optional()
+})

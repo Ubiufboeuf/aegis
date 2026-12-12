@@ -3,7 +3,7 @@ import { db } from '@/config/db'
 import { SaleDetailSchema, SalePaymentSchema, SaleSchema } from '@/schemas/salesSchemas'
 import type { GetSalesRequestQuery, PaymentMethod, PaymentMethods, Sale, SaleDetail, SaleFull, SaleInclude, SaleIncludeOption, SalePayload, SalePayment, SalesExtendedQueryOptions, SalesServiceResult, SaleWithDetails, SaleWithPayments } from '@/types/salesTypes'
 import { createCursor, createPagination } from './cursorService'
-import type { InArgs, InStatement } from '@libsql/client'
+import type { InArgs, InStatement, InValue } from '@libsql/client'
 import type { CheckedDatabaseStatement, DatabaseStatements } from '@/types/connectionTypes'
 import { indexArray } from '@/lib/indexArray'
 import { isEveryEnabled, isSomeEnabled, toEnableAll } from '@/utils/objects'
@@ -14,6 +14,7 @@ import { Temporal } from 'temporal-polyfill'
 import { SaleDetailsRowSchema } from '@/schemas/dbSchemas'
 import { getSaleRequestHash } from '@/lib/saleIdempotency'
 import { validateSaleAmounts, validateSaleProducts } from '@/validations/saleValidations'
+import { addListFilter, addPriceFilter } from '@/lib/sqlFilters'
 
 export function getSalePaymentMethod (query: GetSalesRequestQuery): PaymentMethods {
   const methods: Record<string, boolean> = {}
@@ -97,10 +98,10 @@ export async function getSalesService (query: SalesExtendedQueryOptions): Promis
 }
 
 function getSalesStatementParams (props: SalesExtendedQueryOptions): DatabaseStatements {
-  const { cursor, limit, include, since, until, currency, paymentMethod } = props
-  
+  const { cursor, limit, include, since, until, currency, paymentMethod, filters } = props
+
   const conditions: string[] = []
-  const salesArgs: InArgs = []
+  const salesArgs: InValue[] = []
 
   const lastId = cursor?.lastId ?? null
   if (lastId) {
@@ -142,6 +143,42 @@ function getSalesStatementParams (props: SalesExtendedQueryOptions): DatabaseSta
       conditions.push(`EXISTS (
         SELECT 1 FROM salePayments sp 
         WHERE sp.saleId = s.id AND (${methods.join(' OR ')})
+      )`)
+    }
+  }
+
+  if (filters) {
+    addListFilter('s.currency', filters.currencies, conditions, salesArgs)
+    addListFilter('s.status', filters.statuses, conditions, salesArgs)
+    addListFilter('s.paymentStatus', filters.paymentStatuses, conditions, salesArgs)
+    addListFilter('s.documentType', filters.documentTypes, conditions, salesArgs)
+    addListFilter('s.saleType', filters.saleTypes, conditions, salesArgs)
+    addPriceFilter('s.total', 's.currency', filters.total, conditions, salesArgs)
+
+    if (filters.since !== undefined) {
+      conditions.push('s.createdAt >= ?')
+      salesArgs.push(filters.since)
+    }
+
+    if (filters.until !== undefined) {
+      conditions.push('s.createdAt < ?')
+      salesArgs.push(filters.until)
+    }
+
+    if (filters.paymentMethods !== undefined) {
+      const paymentConditions: string[] = []
+
+      addListFilter(
+        'sp.paymentMethod',
+        filters.paymentMethods,
+        paymentConditions,
+        salesArgs
+      )
+
+      conditions.push(`EXISTS (
+        SELECT 1 FROM salePayments sp
+        WHERE sp.saleId = s.id
+        AND (${paymentConditions.join(' AND ')})
       )`)
     }
   }

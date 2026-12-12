@@ -1,5 +1,5 @@
 import { HttpError } from '@/errors/HttpError'
-import { SalePayloadSchema } from '@/schemas/salesSchemas'
+import { SalePayloadSchema, SalesQuerySchema } from '@/schemas/salesSchemas'
 import { cursorToB64 } from '@/services/cursorService'
 import { createSaleByPayload, getSaleById, getSaleIncludeOptions, getSalesQueryOptions, getSalesService } from '@/services/salesService'
 import type { GetSaleRequest, GetSalesRequest } from '@/types/salesTypes'
@@ -86,4 +86,54 @@ export async function getSale (req: GetSaleRequest, res: Response) {
   }
   
   success(res, { sale })
+}
+
+export async function querySales (req: Request, res: Response) {
+  const validation = SalesQuerySchema.safeParse(req.body)
+
+  if (!validation.success) {
+    return failure(res, 'Filtros de ventas inválidos', {
+      status: 400
+    })
+  }
+
+  const { limit, cursor, include, filters } = validation.data
+
+  try {
+    const options = getSalesQueryOptions({
+      limit: String(limit),
+      cursor: cursor ?? undefined,
+      include: include?.join(',')
+    })
+
+    if (cursor === '' || (cursor && !options.cursor)) {
+      return failure(res, 'Cursor inválido', {
+        status: 400
+      })
+    }
+
+    const { sales, nextCursor } = await getSalesService({
+      ...options,
+      filters
+    })
+
+    return success(res, {
+      sales,
+      nextCursor: nextCursor
+        ? cursorToB64(nextCursor)
+        : null
+    })
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, {
+        status: err.statusCode
+      })
+    }
+
+    console.error(err)
+
+    return failure(res, 'Error consultando ventas', {
+      status: 500
+    })
+  }
 }
