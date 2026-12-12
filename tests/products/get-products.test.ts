@@ -1,11 +1,7 @@
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { getProduct, getProductByCode, getProducts } from '../helpers/products'
 import { ProductSchema } from '@/schemas/productsSchemas'
-
-// Habría que cambiar estos por productos creados en las pruebas y luego borrarlos
-const testCode = 'HKBO1S-RB-US/G'
-const testCode2 = '910-006628'
-const testId = '6751707d-6b78-4fc1-90c1-578d194e9531'
+import { createClient, type Client } from '@libsql/client'
 
 describe('GET /products', () => {
   describe('Listar productos (Paginación)', () => {
@@ -36,26 +32,109 @@ describe('GET /products', () => {
   })
 
   describe('Buscar por filtros (Código / ID)', () => {
-    test('Obtiene un producto único por su código', async () => {
-      const productsByCode = await getProductByCode(testCode)
-      expect(productsByCode.length).toBe(1)
+    let db: Client | undefined
 
-      const allCorrect = productsByCode.every((p) => ProductSchema.safeParse(p).success)
-      expect(allCorrect).toBe(true)
+    const ids = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID()
+    ] as const
+
+    const uniqueCode = `TEST-${crypto.randomUUID()}`
+    const sharedCode = `TEST-${crypto.randomUUID()}`
+
+    beforeAll(async () => {
+      if (process.env.DB !== 'local' || !process.env.LOCAL_DATABASE_URL) {
+        throw new Error('Estas pruebas requieren una BD local')
+      }
+
+      db = createClient({
+        url: process.env.LOCAL_DATABASE_URL
+      })
+
+      await db.batch(ids.flatMap((id, index) => [
+        {
+          sql: `
+            INSERT INTO products (
+              id, title, costPrice, costCurrency,
+              salePrice, saleCurrency, stock
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          `,
+          args: [
+            id,
+            `Producto de prueba ${index + 1}`,
+            1000, 'UYU', 1500, 'UYU', 10
+          ]
+        },
+        {
+          sql: `
+            INSERT INTO productCodes (
+              id, productId, code, type, isMain
+            ) VALUES (?, ?, ?, ?, ?)
+          `,
+          args: [
+            crypto.randomUUID(),
+            id,
+            index === 0 ? uniqueCode : sharedCode,
+            'BARCODE_INTERNAL',
+            1
+          ]
+        }
+      ]), 'write')
+    })
+
+    afterAll(async () => {
+      if (!db) return
+
+      try {
+        await db.batch([
+          {
+            sql: `
+              DELETE FROM productCodes
+              WHERE productId IN (?, ?, ?)
+            `,
+            args: [...ids]
+          },
+          {
+            sql: `
+              DELETE FROM products
+              WHERE id IN (?, ?, ?)
+            `,
+            args: [...ids]
+          }
+        ], 'write')
+      } finally {
+        db.close()
+      }
+    })
+
+    test('Obtiene un producto único por su código', async () => {
+      const products = await getProductByCode(uniqueCode)
+
+      expect(products).toHaveLength(1)
+      expect(products[0].id).toBe(ids[0])
+      expect(ProductSchema.safeParse(products[0]).success).toBe(true)
     })
 
     test('Obtiene múltiples productos que comparten el mismo código', async () => {
-      const productsByCode = await getProductByCode(testCode2)
-      expect(productsByCode.length).toBeGreaterThan(1)
+      const products = await getProductByCode(sharedCode)
 
-      const allCorrect = productsByCode.every((p) => ProductSchema.safeParse(p).success)
-      expect(allCorrect).toBe(true)
+      expect(products).toHaveLength(2)
+
+      expect(products.map((p) => p.id).sort()).toEqual(
+        ids.slice(1).sort()
+      )
+
+      expect(products.every(
+        (p) => ProductSchema.safeParse(p).success
+      )).toBe(true)
     })
 
     test('Obtiene un producto específico por su ID', async () => {
-      const product = await getProduct(testId)
-      const productValidation = ProductSchema.safeParse(product)
-      expect(productValidation.success).toBe(true)
+      const product = ProductSchema.parse(await getProduct(ids[0]))
+
+      expect(product.id).toBe(ids[0])
+      expect(product.title).toBe('Producto de prueba 1')
     })
   })
 

@@ -7,7 +7,7 @@ export async function api (endpoint: string | URL | Request, options?: RequestIn
     ...(options?.method === 'GET' ? { body: undefined }: {})
   }
 
-  return fetch(`http://localhost:7103${endpoint}`, processedOptions)
+  return fetch(`https://localhost:7103${endpoint}`, processedOptions)
     .then(async (res) => {
       if (!res.ok) {
         const data = await getData(res)

@@ -41,10 +41,14 @@ export async function getProduct (id: string) {
   return data.product
 }
 
-export async function getProductByCode (code: string) {
-  const data = await api(`/products?code=${code}`)
+export async function getProductByCode (code: string, limit = 100) {
+  const data = await api(
+    `/products?code=${encodeURIComponent(code)}&limit=${limit}`
+  )
+
   if (!data || typeof data !== 'object' || !('products' in data) || !Array.isArray(data.products)) {
     throw new Error('Los datos recibidos buscando por código no son una lista')
   }
+
   return data.products
 }

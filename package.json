@@ -2,10 +2,12 @@
   "name": "aegis",
   "module": "src/index.ts",
   "type": "module",
-  "private": true,
+    "private": true,
   "scripts": {
     "start": "bun src/index.ts",
-    "dev": "bun --watch src/index.ts"
+    "dev": "bun --watch src/index.ts",
+    "dev:local": "NODE_ENV=development DB=local bun --watch src/index.ts",
+    "test:local": "DB=local bun test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
