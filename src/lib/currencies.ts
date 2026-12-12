@@ -17,3 +17,13 @@ export function convertToCurrency (amount: number, from: Currency, to: Currency)
     getExchangeRate(from) / getExchangeRate(to)
   )
 }
+
+import { MINOR_UNIT_FACTOR } from './constants/currenciesConstants'
+
+export function toMinorUnits (amount: number): number {
+  return Math.round(amount * MINOR_UNIT_FACTOR)
+}
+
+export function fromMinorUnits (amount: number): number {
+  return amount / MINOR_UNIT_FACTOR
+}
