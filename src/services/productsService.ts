@@ -7,7 +7,7 @@ import { ProductsRowSchema } from '@/schemas/dbSchemas'
 import { ProductCodeSchema, ProductSchema } from '@/schemas/productsSchemas'
 import { INITIAL_EVENT_VALUE, PRODUCT_EVENTS, PRODUCT_INCLUDE } from '@/lib/constants/productsConstants'
 import { Temporal } from 'temporal-polyfill'
-import { getErrorsDetails } from '@/errors'
+import { getProductRequestHash } from '@/lib/productIdempotency'
 import type { DatabaseStatements } from '@/types/connectionTypes'
 import { HttpError } from '@/errors/HttpError'
 import { toEnableAll } from '@/utils/objects'
@@ -337,16 +337,11 @@ export async function createProductService (data: unknown): Promise<CreateProduc
   try {
     await createNewProduct(product)
   } catch (err) {
-    const error = getErrorsDetails(err)
-
-    if (
-      ('code' in error && error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') ||
-      error.message.includes('UNIQUE constraint failed: products.id')
-    ) {
+    if (err instanceof HttpError) {
       return {
         success: false,
-        error: 'El producto ya existe',
-        status: 409
+        error: err.message,
+        status: err.statusCode
       }
     }
 
@@ -365,7 +360,7 @@ export async function createProductService (data: unknown): Promise<CreateProduc
   }
 }
 
-async function createNewProduct (product: CreateProduct): Promise<void> {
+function getCreateProductStatements (product: CreateProduct, requestHash: string): InStatement[] {
   const now = Temporal.Now.instant().toString()
   
   const productArgs: InArgs = [
@@ -379,7 +374,8 @@ async function createNewProduct (product: CreateProduct): Promise<void> {
     product.costCurrency,
     product.salePrice,
     product.saleCurrency,
-    product.stock ?? 0
+    product.stock ?? 0,
+    requestHash
   ]
   const eventArgs: InArgs = [
     crypto.randomUUID(),
@@ -394,7 +390,7 @@ async function createNewProduct (product: CreateProduct): Promise<void> {
   const eventPlaceholders = eventArgs.map(() => '?').join(', ')
 
   const stmts: InStatement[] = [
-    { sql: `INSERT INTO products (id, title, subtitle, provider, brand, category, costPrice, costCurrency, salePrice, saleCurrency, stock)
+    { sql: `INSERT INTO products (id, title, subtitle, provider, brand, category, costPrice, costCurrency, salePrice, saleCurrency, stock, requestHash)
             VALUES (${productPlaceholders})`,
       args: productArgs },
     { sql: `INSERT INTO productEvents (id, productId, eventType, previousValue, newValue, createdAt)
@@ -419,7 +415,35 @@ async function createNewProduct (product: CreateProduct): Promise<void> {
     })
   }
 
-  await db.batch(stmts, 'write')
+  return stmts
+}
+
+async function createNewProduct (product: CreateProduct): Promise<void> {
+  const requestHash = getProductRequestHash(product)
+  const stmts = getCreateProductStatements(product, requestHash)
+
+  try {
+    await db.batch(stmts, 'write')
+  } catch (err) {
+    const existing = await db.execute({
+      sql: 'SELECT requestHash FROM products WHERE id = ?',
+      args: [product.id]
+    })
+
+    const previousProduct = existing.rows[0]
+
+    if (!previousProduct) {
+      throw err
+    }
+
+    if (previousProduct.requestHash !== requestHash) {
+      throw new HttpError(
+        'El producto ya existe con datos diferentes',
+        null,
+        409
+      )
+    }
+  }
 }
 
 export async function getProductCodesService (id: string, query: GetProductRequestQuery): Promise<ProductCodesServiceResult> {
