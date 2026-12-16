@@ -1,5 +1,5 @@
 import type { ProductEventsRowSchema } from '@/schemas/dbSchemas'
-import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, StrictCreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema } from '@/schemas/productsSchemas'
+import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema } from '@/schemas/productsSchemas'
 import type z from 'zod'
 import type { Cursor, Pagination, PaginationRequestQuery } from './cursorTypes'
 import type { Request } from 'express'
@@ -14,7 +14,6 @@ export type ProductWithCodes = z.infer<typeof ProductWithCodesSchema>
 export type ProductWithEvents = z.infer<typeof ProductWithEventsSchema>
 export type ProductFull = z.infer<typeof ProductFullSchema>
 export type CreateProduct = z.infer<typeof CreateProductSchema>
-export type StrictCreateProduct = z.infer<typeof StrictCreateProductSchema>
 
 // === Constants ===
 export type ProductInclude = typeof PRODUCT_INCLUDE
@@ -66,5 +65,5 @@ export type ProductCodesServiceResult = ProductCode[] | {
 }
 
 export type CreateProductResult = CreateResult<{
-  product: StrictCreateProduct
+  product: CreateProduct
 }>

@@ -5,7 +5,6 @@ import { createProductService, getProductById, getProductCodesService, getProduc
 import type { GetProductRequest, GetProductsRequest } from '@/types/productsTypes'
 import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
-import { validateProductCreation } from '@/validations/productsValidations'
 import type { Request, Response } from 'express'
 
 export async function getProducts (req: GetProductsRequest, res: Response) {
@@ -33,30 +32,25 @@ export async function getProducts (req: GetProductsRequest, res: Response) {
 }
 
 export async function createProduct (req: Request, res: Response) {
-  const body = await getBody(req)
+  let data: unknown
 
-  const json = JSON.parse(String(body))
-  const createProductValidation = validateProductCreation(json)
-
-  if (!createProductValidation.success) {
-    console.error(createProductValidation.error)
-    let error = createProductValidation.userFriendlyError
-    if (typeof error !== 'string') {
-      error = 'Error desconocido'
-    }
-    return failure(res, error, { status: createProductValidation.status })
+  try {
+    const body = await getBody(req)
+    data = JSON.parse(String(body))
+  } catch {
+    return failure(res, 'JSON inválido', { status: 400 })
   }
 
-  const product = createProductValidation.data
-
-  const result = await createProductService(product)
+  const result = await createProductService(data)
 
   if (!result.success) {
-    console.error(result.error)
     return failure(res, result.error, { status: result.status })
   }
 
-  success(res, { product, msg: '¡Producto creado exitosamente!' })
+  return success(res, {
+    product: result.product,
+    msg: '¡Producto creado exitosamente!'
+  })
 }
 
 export async function getProduct (req: GetProductRequest, res: Response) {

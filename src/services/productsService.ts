@@ -1,13 +1,10 @@
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
-import type { CreateProduct, CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, StrictCreateProduct } from '@/types/productsTypes'
+import type { CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, CreateProduct } from '@/types/productsTypes'
 import type { Client, InArgs, InStatement, Row, Transaction } from '@libsql/client'
 import { createCursor, createPagination, getVisibleRows } from './cursorService'
 import { ProductsRowSchema } from '@/schemas/dbSchemas'
 import { ProductCodeSchema, ProductSchema } from '@/schemas/productsSchemas'
-import { validateStrictProductCreation } from '@/validations/productsValidations'
-import { getProductFieldIssues } from '@/errors/productErrors'
-import { ZodError } from 'zod'
 import { INITIAL_EVENT_VALUE, PRODUCT_EVENTS, PRODUCT_INCLUDE } from '@/lib/constants/productsConstants'
 import { Temporal } from 'temporal-polyfill'
 import { getErrorsDetails } from '@/errors'
@@ -18,6 +15,7 @@ import { indexCodes, indexEvents } from '@/lib/indexArray'
 import { normalizeCodeRow, normalizeEventRow } from '@/lib/normalizers'
 import type { Pagination } from '@/types/cursorTypes'
 import { addListFilter, addPriceFilter } from '@/lib/sqlFilters'
+import { validateProductCreation } from '@/validations/productsValidations'
 
 export function getProductsQueryOptions (query: GetProductsRequestQuery): ProductsQueryOptions {
   const pagination = createPagination(query)
@@ -323,42 +321,28 @@ function formProductWithCodes (row: Row, rows: (Row | ProductCode)[]) {
   }
 }
 
-export async function createProductService (createProduct: CreateProduct): Promise<CreateProductResult> {
-  const strictCreateProductValidation = validateStrictProductCreation(createProduct)
+export async function createProductService (data: unknown): Promise<CreateProductResult> {
+  const validation = validateProductCreation(data)
 
-  if (!strictCreateProductValidation.success) {
-    const { error, userFriendlyError } = strictCreateProductValidation
-    console.error(error)
-
-    let errorMessage = 'Error desconocido'
-    let status = 500
-    
-    if (userFriendlyError instanceof ZodError) {
-      const inputFields = createProduct
-      const missingFields = getProductFieldIssues({ error: userFriendlyError, inputFields })
-      errorMessage = `Faltan datos para crear el producto: ${missingFields}`
-      status = 400
-    } else if (typeof userFriendlyError === 'string') {
-      errorMessage = userFriendlyError
-      status = strictCreateProductValidation.status ?? status
-    }
-    
+  if (!validation.success) {
     return {
       success: false,
-      error: errorMessage,
-      status
+      error: String(validation.userFriendlyError),
+      status: 400
     }
   }
 
-  const product = strictCreateProductValidation.data
+  const product = validation.data
 
   try {
     await createNewProduct(product)
   } catch (err) {
-    console.error(err)
-    const errorDetails = getErrorsDetails(err)
-    
-    if ('code' in errorDetails && errorDetails.code === 'SQLITE_CONSTRAINT_PRIMARYKEY' || errorDetails.message?.includes('UNIQUE')) {
+    const error = getErrorsDetails(err)
+
+    if (
+      ('code' in error && error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') ||
+      error.message.includes('UNIQUE constraint failed: products.id')
+    ) {
       return {
         success: false,
         error: 'El producto ya existe',
@@ -366,20 +350,22 @@ export async function createProductService (createProduct: CreateProduct): Promi
       }
     }
 
+    console.error(err)
+
     return {
       success: false,
       error: 'Error creando el producto',
       status: 500
     }
   }
-  
+
   return {
     success: true,
     product
   }
 }
 
-async function createNewProduct (product: StrictCreateProduct): Promise<void> {
+async function createNewProduct (product: CreateProduct): Promise<void> {
   const now = Temporal.Now.instant().toString()
   
   const productArgs: InArgs = [
@@ -421,8 +407,8 @@ async function createNewProduct (product: StrictCreateProduct): Promise<void> {
     const args: InArgs = []
     const placeholders: string[] = []
 
-    for (const { code, productId, type, isMain } of codes) {
-      args.push(crypto.randomUUID(), productId, code, type, isMain ? '1' : '0')
+    for (const { code, type, isMain } of codes) {
+      args.push(crypto.randomUUID(), product.id, code, type, isMain ? 1 : 0)
       placeholders.push('(?, ?, ?, ?, ?)')
     }
     

@@ -26,7 +26,7 @@ export function normalizeCodeRow (item: any, strictness: Strictness = 'low') {
     productId: value.productId,
     code: value.code,
     type: value.type,
-    isMain: value.isMain
+    isMain: value.isMain === true || value.isMain === 1 || value.isMain === '1'
   }
 }
 export function normalizeEventRow (item: any, strictness?: 'none'): any
