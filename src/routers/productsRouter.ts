@@ -1,4 +1,4 @@
-import { createProduct, getProduct, getProductCodes, getProductImage, getProductImages, getProducts, queryProducts, resolveCodes } from '@/controllers/productsController'
+import { createProduct, getProduct, getProductCodes, getProductImage, getProductImages, getProducts, getProductThumbnail, queryProducts, resolveCodes } from '@/controllers/productsController'
 import { json, Router } from 'express'
 
 export const productsRouter = Router()
@@ -10,6 +10,7 @@ productsRouter.get('/:id/codes', getProductCodes)
 productsRouter.post('/resolve-codes', resolveCodes)
 productsRouter.get('/:id/images', getProductImages)
 productsRouter.get('/:id/images/:imageId', getProductImage)
+productsRouter.get('/:id/images/:imageId/thumbnail', getProductThumbnail)
 
 if ('query' in productsRouter && typeof productsRouter.query === 'function') {
   productsRouter.query('/', json({ limit: '32kb' }), queryProducts)

@@ -7,7 +7,7 @@ import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
 import type { Request, Response } from 'express'
 import { parseProductCreation } from '@/lib/products/parseProductCreation'
-import { getProductImagesService, getProductImageService } from '@/services/productImagesService'
+import { getProductImagesService, getProductImageService, getProductThumbnailService } from '@/services/productImagesService'
 
 export async function getProducts (req: GetProductsRequest, res: Response) {
   let options
@@ -185,5 +185,26 @@ export async function getProductImage (req: Request<{ id: string; imageId: strin
     console.error(err)
 
     return failure(res, 'Error recuperando la imagen', { status: 500 })
+  }
+}
+
+export async function getProductThumbnail (req: Request<{ id: string; imageId: string }>, res: Response) {
+  const { id, imageId } = req.params
+
+  try {
+    const thumbnail = await getProductThumbnailService(id, imageId)
+
+    res.set('Content-Type', thumbnail.contentType)
+    res.set('Cache-Control', 'private, max-age=86400')
+
+    return res.send(thumbnail.data)
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, { status: err.statusCode })
+    }
+
+    console.error(err)
+
+    return failure(res, 'Error recuperando la miniatura', { status: 500 })
   }
 }
