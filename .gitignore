@@ -1,38 +1,63 @@
 # dependencies (bun install)
-node_modules
+node_modules/
 
 # output
-out
-dist
+out/
+dist/
 *.tgz
 
 # code coverage
-coverage
+coverage/
 *.lcov
 
 # logs
-logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+logs/
+*.log
+report.*.json
 
 # dotenv environment variable files
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
+!.env.*.example
+
+# databases
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# database backups
+/zenith.sql
+/backups/
+*.sql.gz
+*.sql.zip
+
+# certificates and private keys
+.cert/
+*.pem
+*.key
+*.p12
+*.pfx
 
 # caches
 .eslintcache
-.cache
+.cache/
 *.tsbuildinfo
 
+# temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+
 # IntelliJ based IDEs
-.idea
+.idea/
 
 # Finder (MacOS) folder config
 .DS_Store
 
-.cert/
-*.db
-*.sql
+# Windows folder config
+Thumbs.db
