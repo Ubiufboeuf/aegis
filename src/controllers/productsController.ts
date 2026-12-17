@@ -6,6 +6,7 @@ import type { GetProductRequest, GetProductsRequest } from '@/types/productsType
 import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
 import type { Request, Response } from 'express'
+import { parseProductCreation } from '@/lib/products/parseProductCreation'
 
 export async function getProducts (req: GetProductsRequest, res: Response) {
   let options
@@ -32,16 +33,21 @@ export async function getProducts (req: GetProductsRequest, res: Response) {
 }
 
 export async function createProduct (req: Request, res: Response) {
-  let data: unknown
+  let input
 
   try {
-    const body = await getBody(req)
-    data = JSON.parse(String(body))
-  } catch {
-    return failure(res, 'JSON inválido', { status: 400 })
+    input = await parseProductCreation(req, res)
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, { status: err.statusCode })
+    }
+
+    console.error(err)
+
+    return failure(res, 'Error procesando la solicitud', { status: 500 })
   }
 
-  const result = await createProductService(data)
+  const result = await createProductService(input.data, input.images)
 
   if (!result.success) {
     return failure(res, result.error, { status: result.status })
