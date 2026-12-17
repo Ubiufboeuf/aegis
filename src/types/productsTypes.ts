@@ -1,4 +1,4 @@
-import type { ProductEventsRowSchema } from '@/schemas/dbSchemas'
+import type { ProductEventsRowSchema, ProductImagesRowSchema } from '@/schemas/dbSchemas'
 import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema } from '@/schemas/productsSchemas'
 import type z from 'zod'
 import type { Cursor, Pagination, PaginationRequestQuery } from './cursorTypes'
@@ -10,6 +10,7 @@ import type { PRODUCT_INCLUDE } from '@/lib/constants/productsConstants'
 export type Product = z.infer<typeof ProductSchema>
 export type ProductCode = z.infer<typeof ProductCodeSchema>
 export type ProductEvent = z.infer<typeof ProductEventsRowSchema>
+export type ProductImage = z.infer<typeof ProductImagesRowSchema>
 export type ProductWithCodes = z.infer<typeof ProductWithCodesSchema>
 export type ProductWithEvents = z.infer<typeof ProductWithEventsSchema>
 export type ProductFull = z.infer<typeof ProductFullSchema>

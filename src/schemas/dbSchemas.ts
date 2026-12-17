@@ -35,6 +35,16 @@ export const ProductEventsRowSchema = z.object({
   createdAt: z.iso.datetime()
 })
 
+export const ProductImagesRowSchema = z.object({
+  id: z.uuid({ version: 'v4' }),
+  productId: z.uuid({ version: 'v4' }),
+  objectKey: z.string().min(1),
+  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  byteSize: z.int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  position: z.int().nonnegative()
+})
+
 export const SalesRowSchema = z.object({
   id: z.uuid({ version: 'v4' }).default(() => crypto.randomUUID()),
   createdAt: z.iso.datetime(),
