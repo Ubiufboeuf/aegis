@@ -143,6 +143,38 @@ try {
     assert.ok(thumbnailData.length > 0)
 
     console.log(`✓ Miniatura WebP: ${thumbnailData.length} bytes`)
+
+    const thumbnailUrl = `${endpoint}/${product.id}/images/${image.id}/thumbnail`
+
+    const thumbnailResponse = await fetch(thumbnailUrl)
+
+    assert.equal(thumbnailResponse.status, 200)
+    assert.equal(thumbnailResponse.headers.get('content-type'), 'image/webp')
+
+    const servedThumbnail = Buffer.from(await thumbnailResponse.arrayBuffer())
+
+    assert.deepEqual(servedThumbnail, thumbnailData)
+
+    console.log('✓ Recuperación de miniatura mediante HTTPS')
+
+    // Simular una imagen creada antes de implementar las miniaturas
+    await thumbnailFile.delete()
+
+    assert.equal(await thumbnailFile.exists(), false)
+
+    const regeneratedResponse = await fetch(thumbnailUrl)
+
+    assert.equal(regeneratedResponse.status, 200)
+    assert.equal(regeneratedResponse.headers.get('content-type'), 'image/webp')
+
+    const regeneratedData = Buffer.from(await regeneratedResponse.arrayBuffer())
+
+    assert.equal(await thumbnailFile.exists(), true)
+    assert.deepEqual(regeneratedData, thumbnailData)
+    assert.deepEqual(Buffer.from(await thumbnailFile.arrayBuffer()), regeneratedData)
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), data)
+
+    console.log('✓ Regeneración de miniatura sin modificar el original')
   }
 
   console.log('✓ Creación de producto con imágenes')
