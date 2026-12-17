@@ -4,6 +4,8 @@ import { connectToDB, db } from '@/config/db'
 import { getStorage } from '@/config/storage'
 import { prepareProductImage } from '@/lib/products/prepareProductImage'
 import type { ProductImageInput } from '@/types/productsTypes'
+import { getProductThumbnailKey } from '@/lib/products/productImageStorage'
+import { THUMBNAIL_DIMENSION } from '@/lib/constants/imageConstants'
 
 if (process.env.DB !== 'local' || process.env.R2_BUCKET !== 'zenith-dev') {
   throw new Error('Esta prueba requiere la BD local y el bucket zenith-dev')
@@ -97,7 +99,8 @@ try {
 
   for (const image of images) {
     const { sha256 } = await prepareProductImage(image.data)
-    keys.push(`products/${product.id}/${image.id}/${sha256}.webp`)
+    const objectKey = `products/${product.id}/${image.id}/${sha256}.webp`
+    keys.push(objectKey, getProductThumbnailKey(objectKey))
   }
 
   // Creación del producto
@@ -125,6 +128,21 @@ try {
 
     assert.equal(metadata.format, 'webp')
     assert.equal(data.length, Number(image.byteSize))
+    const thumbnailKey = getProductThumbnailKey(String(image.objectKey))
+    const thumbnailFile = storage.file(thumbnailKey)
+
+    assert.notEqual(thumbnailKey, image.objectKey)
+    assert.equal(await thumbnailFile.exists(), true)
+
+    const thumbnailData = Buffer.from(await thumbnailFile.arrayBuffer())
+    const thumbnailMetadata = await sharp(thumbnailData).metadata()
+
+    assert.equal(thumbnailMetadata.format, 'webp')
+    assert.equal(thumbnailMetadata.width, THUMBNAIL_DIMENSION)
+    assert.equal(thumbnailMetadata.height, THUMBNAIL_DIMENSION)
+    assert.ok(thumbnailData.length > 0)
+
+    console.log(`✓ Miniatura WebP: ${thumbnailData.length} bytes`)
   }
 
   console.log('✓ Creación de producto con imágenes')

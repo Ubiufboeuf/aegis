@@ -1,10 +1,10 @@
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
-import type { CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, CreateProduct } from '@/types/productsTypes'
+import type { CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, CreateProduct, ProductListItem } from '@/types/productsTypes'
 import type { Client, InArgs, InStatement, Row, Transaction } from '@libsql/client'
 import { createCursor, createPagination, getVisibleRows } from './cursorService'
 import { ProductsRowSchema } from '@/schemas/dbSchemas'
-import { ProductCodeSchema, ProductSchema } from '@/schemas/productsSchemas'
+import { ProductCodeSchema, ProductSchema, ProductListItemSchema } from '@/schemas/productsSchemas'
 import { INITIAL_EVENT_VALUE, PRODUCT_EVENTS, PRODUCT_INCLUDE } from '@/lib/constants/productsConstants'
 import { Temporal } from 'temporal-polyfill'
 import { getProductRequestHash } from '@/lib/productIdempotency'
@@ -108,7 +108,15 @@ function getProductsStatements (options: ProductsQueryOptions): DatabaseStatemen
     : ''
 
   const productsQuery = `
-    SELECT p.* FROM products p
+    SELECT
+      p.*,
+      (
+        SELECT i.id
+        FROM productImages i
+        WHERE i.productId = p.id
+          AND i.position = 0
+      ) AS coverImageId
+    FROM products p
     ${joinTables}
     ${whereClause}
     ORDER BY p.id ASC
@@ -156,26 +164,22 @@ export async function getProductsService ({ cursor, limit, include, ...rest }: P
   const indexedCodes = indexCodes(codesRows)
   const indexedEvents = indexEvents(eventsRows)
 
-  const products: Product[] = []
+  const products: ProductListItem[] = []
   
   for (const productRow of productsRows) {
-    const productValidation = ProductSchema.safeParse(productRow)
+    const productValidation = ProductListItemSchema.safeParse(productRow)
     if (!productValidation.success) continue
 
-    const product = productValidation.data
+    const product: ProductListItem = productValidation.data
 
     if (include.codes) {
-      const codes = indexedCodes.get(product.id) ?? []
-
-      ;(product as ProductWithCodes).codes = codes
+      product.codes = indexedCodes.get(product.id) ?? []
     }
 
     if (include.events) {
-      const events = indexedEvents.get(product.id) ?? []
-
-      ;(product as ProductWithEvents).events = events
+      product.events = indexedEvents.get(product.id) ?? []
     }
-    
+
     products.push(product)
   }
   

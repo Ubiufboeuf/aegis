@@ -1,5 +1,5 @@
 import type { ProductEventsRowSchema, ProductImagesRowSchema } from '@/schemas/dbSchemas'
-import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema } from '@/schemas/productsSchemas'
+import type { ProductCodeSchema, ProductWithEventsSchema, ProductFullSchema, ProductSchema, CreateProductSchema, ProductWithCodesSchema, ProductFiltersSchema, ProductsQuerySchema, ProductListItemSchema } from '@/schemas/productsSchemas'
 import type z from 'zod'
 import type { Cursor, Pagination, PaginationRequestQuery } from './cursorTypes'
 import type { Request } from 'express'
@@ -8,6 +8,10 @@ import type { PRODUCT_INCLUDE } from '@/lib/constants/productsConstants'
 
 // === Schemas ===
 export type Product = z.infer<typeof ProductSchema>
+export type ProductListItem = z.infer<typeof ProductListItemSchema> & {
+  codes?: ProductCode[]
+  events?: ProductEvent[]
+}
 export type ProductCode = z.infer<typeof ProductCodeSchema>
 export type ProductEvent = z.infer<typeof ProductEventsRowSchema>
 export type ProductImage = z.infer<typeof ProductImagesRowSchema>
@@ -66,8 +70,8 @@ export interface ProductCodesQueryOptions extends Pagination {
 }
 
 // === Results ===
-export type ProductsServiceResult = Product[] | {
-  products: Product[]
+export type ProductsServiceResult = ProductListItem[] | {
+  products: ProductListItem[]
   nextCursor: Cursor | null
 }
 

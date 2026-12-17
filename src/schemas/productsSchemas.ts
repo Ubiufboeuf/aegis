@@ -16,6 +16,10 @@ export const ProductCodeSchema = ProductCodesRowSchema.extend({
 
 export const ProductSchema = ProductsRowSchema
 
+export const ProductListItemSchema = ProductSchema.extend({
+  coverImageId: z.uuid({ version: 'v4' }).nullable()
+})
+
 export const ProductWithCodesSchema = ProductsRowSchema.extend({
   codes: z.array(ProductCodeSchema).default([])
 })
