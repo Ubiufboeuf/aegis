@@ -63,14 +63,24 @@ export const CreateProductSchema = z.strictObject({
 
     codes.add(code.code)
 
+    if (code.isMain !== (code.type === 'MAIN')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['codes', index, 'type'],
+        message: 'El tipo de código no coincide con su condición de principal'
+      })
+    }
+
     if (code.isMain) mainCodes++
   }
 
-  if (mainCodes > 1) {
+  if (mainCodes !== 1) {
     ctx.addIssue({
       code: 'custom',
       path: ['codes'],
-      message: 'Solo puede existir un código principal'
+      message: mainCodes === 0
+        ? 'El código principal es obligatorio'
+        : 'Solo puede existir un código principal'
     })
   }
 })

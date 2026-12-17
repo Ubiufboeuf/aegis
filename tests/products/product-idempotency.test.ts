@@ -13,7 +13,7 @@ function createPayload () {
     stock: 10,
     codes: [{
       code: `TEST-${crypto.randomUUID()}`,
-      type: 'BARCODE_INTERNAL',
+      type: 'MAIN',
       isMain: true
     }]
   }

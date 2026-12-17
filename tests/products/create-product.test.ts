@@ -13,7 +13,7 @@ function createPayload () {
     codes: [
       {
         code: 'TEST-001',
-        type: 'BARCODE_INTERNAL',
+        type: 'MAIN',
         isMain: true
       }
     ]
@@ -23,7 +23,6 @@ function createPayload () {
 describe('Validación de creación de productos', () => {
   const validCases = [
     ['Producto normal', {}],
-    ['Sin códigos', { codes: [] }],
     ['Precios en cero', { costPrice: 0, salePrice: 0 }],
     ['Stock negativo', { stock: -10 }],
     ['Stock fraccionario', { stock: 2.75 }],
@@ -53,7 +52,9 @@ describe('Validación de creación de productos', () => {
     ['Moneda inválida', { costCurrency: 'ARS' }],
     ['Stock infinito', { stock: Infinity }],
     ['Stock inválido', { stock: NaN }],
-    ['Campo desconocido', { active: true }]
+    ['Campo desconocido', { active: true }],
+    ['Sin códigos', { codes: [] }],
+    ['Códigos ausentes', { codes: undefined }]
   ] as const
 
   for (const [name, changes] of invalidCases) {
@@ -85,6 +86,7 @@ describe('Validación de creación de productos', () => {
     payload.codes.push({
       ...payload.codes[0]!,
       code: ' TEST-001 ',
+      type: 'BARCODE_INTERNAL',
       isMain: false
     })
 
@@ -102,9 +104,41 @@ describe('Validación de creación de productos', () => {
     expect(validateProductCreation(payload).success).toBe(false)
   })
 
-  test('Permite códigos secundarios sin uno principal', () => {
+  test('Rechaza códigos secundarios sin principal', () => {
     const payload = createPayload()
+    payload.codes[0]!.type = 'BARCODE_INTERNAL'
     payload.codes[0]!.isMain = false
+
+    expect(validateProductCreation(payload).success).toBe(false)
+  })
+
+  test('Rechaza un principal con tipo secundario', () => {
+    const payload = createPayload()
+    payload.codes[0]!.type = 'BARCODE_INTERNAL'
+
+    expect(validateProductCreation(payload).success).toBe(false)
+  })
+
+  test('Rechaza un código MAIN como secundario', () => {
+    const payload = createPayload()
+
+    payload.codes.push({
+      code: 'TEST-002',
+      type: 'MAIN',
+      isMain: false
+    })
+
+    expect(validateProductCreation(payload).success).toBe(false)
+  })
+
+  test('Permite un principal con múltiples secundarios', () => {
+    const payload = createPayload()
+
+    payload.codes.push(
+      { code: 'TEST-002', type: 'BARCODE_INTERNAL', isMain: false },
+      { code: 'TEST-003', type: 'BARCODE_PROVIDER', isMain: false },
+      { code: 'TEST-004', type: 'QR_INTERNAL', isMain: false }
+    )
 
     expect(validateProductCreation(payload).success).toBe(true)
   })

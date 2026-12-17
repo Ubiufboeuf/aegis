@@ -20,7 +20,12 @@ const product = {
   costCurrency: 'UYU',
   salePrice: 1500,
   saleCurrency: 'UYU',
-  stock: 10
+  stock: 10,
+  codes: [{
+    code: 'TEST-IMAGE-001',
+    type: 'MAIN' as const,
+    isMain: true
+  }]
 }
 
 const images = []
