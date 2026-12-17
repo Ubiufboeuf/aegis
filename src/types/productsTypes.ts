@@ -37,6 +37,17 @@ export interface GetProductRequestQuery extends PaginationRequestQuery {
 export type ProductFilters = z.infer<typeof ProductFiltersSchema>
 export type ProductsQuery = z.infer<typeof ProductsQuerySchema>
 
+// === Images ===
+export interface ProductImageInput {
+  id: string
+  data: Buffer
+}
+
+export interface ProductImageManifestEntry {
+  id: string
+  sha256: string
+}
+
 // === Props ===
 export interface ProductsQueryOptions extends Pagination {
   include: Record<ProductIncludeOption, boolean>

@@ -16,6 +16,8 @@ import { normalizeCodeRow, normalizeEventRow } from '@/lib/normalizers'
 import type { Pagination } from '@/types/cursorTypes'
 import { addListFilter, addPriceFilter } from '@/lib/sqlFilters'
 import { validateProductCreation } from '@/validations/productsValidations'
+import type { ProductImage, ProductImageInput } from '@/types/productsTypes'
+import { getProductImageManifest, storeProductImages } from '@/lib/products/productImageStorage'
 
 export function getProductsQueryOptions (query: GetProductsRequestQuery): ProductsQueryOptions {
   const pagination = createPagination(query)
@@ -321,7 +323,7 @@ function formProductWithCodes (row: Row, rows: (Row | ProductCode)[]) {
   }
 }
 
-export async function createProductService (data: unknown): Promise<CreateProductResult> {
+export async function createProductService (data: unknown, images: ProductImageInput[] = []): Promise<CreateProductResult> {
   const validation = validateProductCreation(data)
 
   if (!validation.success) {
@@ -335,7 +337,7 @@ export async function createProductService (data: unknown): Promise<CreateProduc
   const product = validation.data
 
   try {
-    await createNewProduct(product)
+    await createNewProduct(product, images)
   } catch (err) {
     if (err instanceof HttpError) {
       return {
@@ -360,7 +362,7 @@ export async function createProductService (data: unknown): Promise<CreateProduc
   }
 }
 
-function getCreateProductStatements (product: CreateProduct, requestHash: string): InStatement[] {
+function getCreateProductStatements (product: CreateProduct, requestHash: string, images: ProductImage[]): InStatement[] {
   const now = Temporal.Now.instant().toString()
   
   const productArgs: InArgs = [
@@ -415,33 +417,67 @@ function getCreateProductStatements (product: CreateProduct, requestHash: string
     })
   }
 
+  for (const image of images) {
+    stmts.push({
+      sql: `
+        INSERT INTO productImages (
+          id, productId, objectKey, contentType,
+          byteSize, sha256, position
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+      args: [
+        image.id,
+        image.productId,
+        image.objectKey,
+        image.contentType,
+        image.byteSize,
+        image.sha256,
+        image.position
+      ]
+    })
+  }
+
   return stmts
 }
 
-async function createNewProduct (product: CreateProduct): Promise<void> {
-  const requestHash = getProductRequestHash(product)
-  const stmts = getCreateProductStatements(product, requestHash)
+async function isProductAlreadyCreated (id: string, requestHash: string): Promise<boolean> {
+  const existing = await db.execute({
+    sql: 'SELECT requestHash FROM products WHERE id = ?',
+    args: [id]
+  })
+
+  const previousProduct = existing.rows[0]
+
+  if (!previousProduct) return false
+
+  if (previousProduct.requestHash !== requestHash) {
+    throw new HttpError(
+      'El producto ya existe con datos diferentes',
+      null,
+      409
+    )
+  }
+
+  return true
+}
+
+async function createNewProduct (product: CreateProduct, images: ProductImageInput[]): Promise<void> {
+  const manifest = getProductImageManifest(images)
+  const requestHash = getProductRequestHash(product, manifest)
+
+  if (images.length && await isProductAlreadyCreated(product.id, requestHash)) {
+    return
+  }
+
+  const storedImages = await storeProductImages(product.id, images)
+  const stmts = getCreateProductStatements(product, requestHash, storedImages)
 
   try {
     await db.batch(stmts, 'write')
   } catch (err) {
-    const existing = await db.execute({
-      sql: 'SELECT requestHash FROM products WHERE id = ?',
-      args: [product.id]
-    })
-
-    const previousProduct = existing.rows[0]
-
-    if (!previousProduct) {
+    if (!await isProductAlreadyCreated(product.id, requestHash)) {
       throw err
-    }
-
-    if (previousProduct.requestHash !== requestHash) {
-      throw new HttpError(
-        'El producto ya existe con datos diferentes',
-        null,
-        409
-      )
     }
   }
 }
