@@ -7,6 +7,7 @@ import { getBody } from '@/utils/request'
 import { failure, success } from '@/utils/response'
 import type { Request, Response } from 'express'
 import { parseProductCreation } from '@/lib/products/parseProductCreation'
+import { getProductImagesService, getProductImageService } from '@/services/productImagesService'
 
 export async function getProducts (req: GetProductsRequest, res: Response) {
   let options
@@ -147,5 +148,42 @@ export async function queryProducts (req: Request, res: Response) {
     return failure(res, 'Error consultando productos', {
       status: 500
     })
+  }
+}
+
+export async function getProductImages (req: GetProductRequest, res: Response) {
+  try {
+    const images = await getProductImagesService(req.params.id)
+
+    return success(res, { images })
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, { status: err.statusCode })
+    }
+
+    console.error(err)
+
+    return failure(res, 'Error consultando imágenes', { status: 500 })
+  }
+}
+
+export async function getProductImage (req: Request<{ id: string; imageId: string }>, res: Response) {
+  const { id, imageId } = req.params
+
+  try {
+    const image = await getProductImageService(id, imageId)
+
+    res.set('Content-Type', image.contentType)
+    res.set('Cache-Control', 'private, no-store')
+
+    return res.send(image.data)
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return failure(res, err.message, { status: err.statusCode })
+    }
+
+    console.error(err)
+
+    return failure(res, 'Error recuperando la imagen', { status: 500 })
   }
 }

@@ -124,6 +124,46 @@ try {
 
   console.log('✓ Creación de producto con imágenes')
 
+  const galleryResponse = await fetch(`${endpoint}/${product.id}/images`)
+
+  assert.equal(galleryResponse.status, 200)
+
+  assert.deepEqual(await galleryResponse.json(), {
+    success: true,
+    images: stored.map((image) => ({
+      id: image.id,
+      contentType: image.contentType,
+      byteSize: image.byteSize,
+      position: image.position
+    }))
+  })
+
+  console.log('✓ Consulta de galería ordenada')
+
+  for (const image of stored) {
+    const response = await fetch(`${endpoint}/${product.id}/images/${image.id}`)
+
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'image/webp')
+
+    const data = Buffer.from(await response.arrayBuffer())
+    const original = Buffer.from(
+      await storage.file(String(image.objectKey)).arrayBuffer()
+    )
+
+    assert.deepEqual(data, original)
+  }
+
+  console.log('✓ Recuperación de imágenes mediante HTTPS')
+
+  const missingImage = await fetch(
+    `${endpoint}/${product.id}/images/${crypto.randomUUID()}`
+  )
+
+  assert.equal(missingImage.status, 404)
+
+  console.log('✓ Manejo de imágenes inexistentes')
+
   // Reintento idempotente
 
   const retry = await sendProduct(product, images)
