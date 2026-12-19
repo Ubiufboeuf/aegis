@@ -1,0 +1,42 @@
+import { z } from 'zod'
+
+const uuid = z.uuid()
+const version = { draftId: uuid, revision: z.int().nonnegative() }
+const currency = z.enum(['UYU', 'USD', 'EUR'])
+const line = z.strictObject({
+  id: uuid, title: z.string().max(512), enabled: z.boolean(),
+  quantity: z.number(), discount: z.number(), price: z.number(), currency
+})
+
+const snapshot = z.strictObject({
+  ...version, paused: z.boolean(), total: z.number(), currency,
+  items: z.array(line).max(300)
+})
+
+const request = z.discriminatedUnion('event', [
+  z.strictObject({ event: z.literal('sale:read'), data: z.null() }),
+  z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code: z.string().trim().min(1).max(128) }) }),
+  z.strictObject({ event: z.literal('thunder:query'), data: z.strictObject({ ...version, query: z.string().trim().min(1).max(250) }) }),
+  z.strictObject({ event: z.literal('thunder:apply'), data: z.strictObject({ ...version, planId: uuid, ids: z.array(uuid).min(1).max(300) }) })
+])
+
+const preview = z.strictObject({
+  ...version, planId: uuid, field: z.enum(['price', 'quantity', 'discount']),
+  rows: z.array(z.strictObject({
+    id: uuid, previous: z.number(), next: z.number().optional(), error: z.string().max(512).optional()
+  })).max(300)
+})
+
+const error = z.strictObject({ error: z.string().max(512) })
+const receipt = z.strictObject({ value: z.string().max(512) }).or(error)
+
+export const action = {
+  request,
+  result: {
+    'sale:read': z.strictObject({ value: snapshot }).or(error),
+    'thunder:query': z.strictObject({ value: preview }).or(error),
+    'thunder:apply': receipt,
+    'product:scan': receipt
+  },
+  update: z.union([snapshot, z.null()])
+}

@@ -77,3 +77,55 @@ test('Aegis rechaza invitaciones vencidas aunque la pantalla siga abierta', () =
   expect((await send(guest, 'join', token)).error).toBeTruthy()
   expect((await send(guest, 'join', code)).error).toBeTruthy()
 }, 20))
+
+test('Link limita el destino y las acciones al huésped de la venta', () => withServer(async (host, guest, other) => {
+  let hostId = ''
+  let guestId = ''
+  guest.on('link:state', (state) => {
+    if (!state) return
+    hostId = state.session.hostId
+    guestId = state.device.id
+  })
+  await send(host, 'create')
+  const { code } = (await send(host, 'invite')).invitation
+  await send(guest, 'join', code)
+
+  const data = { draftId: crypto.randomUUID(), revision: 0, code: '0123' }
+  const command = { event: 'product:scan', data }
+  const request = (socket: Socket, payload: unknown, target = hostId) =>
+    socket.timeout(1500).emitWithAck('link:action', target, payload)
+
+  let calls = 0
+  host.on('link:action', (from, action, reply) => {
+    calls++
+    expect(from).toBe(guestId)
+    expect(action).toEqual(command)
+    reply({ value: 'Agregado' })
+  })
+  expect((await request(other, command)).error).toBeTruthy()
+  expect((await request(host, command)).error).toBeTruthy()
+  expect((await request(guest, command, crypto.randomUUID())).error).toBeTruthy()
+  expect((await request(guest, { event: 'sale:checkout', data })).error).toBeTruthy()
+  expect((await request(guest, { ...command, data: { ...data, price: 0 } })).error).toBeTruthy()
+  expect(calls).toBe(0)
+  expect(await request(guest, command)).toEqual({ value: 'Agregado' })
+  expect(calls).toBe(1)
+  await send(guest, 'leave')
+  expect((await request(guest, command)).error).toBeTruthy()
+  expect(calls).toBe(1)
+}))
+
+test('Solo el anfitrión publica el resumen y se descartan campos ajenos a la venta', () => withServer(async (host, guest, other) => {
+  let guestId = ''
+  guest.on('link:state', (state) => { guestId = state.device.id })
+  await send(host, 'create')
+  const { token } = (await send(host, 'invite')).invitation
+  await send(guest, 'join', token)
+  const sale = { draftId: crypto.randomUUID(), revision: 2, items: [], total: 0, currency: 'UYU', paused: false }
+  const received = new Promise((resolve) => guest.once('sale:update', (_, value) => resolve(value)))
+  other.emit('sale:update', guestId, { ...sale, total: 100 })
+  host.emit('sale:update', crypto.randomUUID(), { ...sale, total: 200 })
+  host.emit('sale:update', guestId, { ...sale, payments: [] })
+  host.emit('sale:update', guestId, sale)
+  expect(await received).toEqual(sale)
+}))

@@ -3,6 +3,7 @@ import type { Server as HttpServer } from 'node:http'
 import type { Server as HttpsServer } from 'node:https'
 import { Server, type Socket } from 'socket.io'
 import { envOrigins } from '@/lib/constants/envConstants'
+import { action } from './actions'
 
 interface Props {
   server: HttpServer | HttpsServer
@@ -147,6 +148,36 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       if (typeof reply !== 'function') return
       leave(socket)
       reply({})
+    })
+
+    // El destino siempre se resuelve desde la sesión del remitente.
+    socket.on('sale:update', (peerId: unknown, data: unknown) => {
+      const room = rooms.get(socket.id)
+      if (!room?.guest || room.host.socket !== socket || room.guest.device.id !== peerId) return
+      const update = action.update.safeParse(data)
+      if (update.success) room.guest.socket.emit('sale:update', room.host.device.id, update.data)
+    })
+
+    let pending = false
+    socket.on('link:action', (hostId: unknown, payload: unknown, reply: (value: unknown) => void) => {
+      if (typeof reply !== 'function') return
+      const room = rooms.get(socket.id)
+      if (!room || room.guest?.socket !== socket || room.host.device.id !== hostId) {
+        return reply({ error: 'No hay un anfitrión vinculado.' })
+      }
+      const request = action.request.safeParse(payload)
+      if (!request.success) return reply({ error: 'Acción inválida.' })
+      if (pending) return reply({ error: 'Esperá a que termine la acción anterior.' })
+
+      pending = true
+      const guest = room.guest
+      room.host.socket.timeout(4500).emit('link:action', guest.device.id, request.data, (err: Error | null, response: unknown) => {
+        pending = false
+        if (rooms.get(socket.id) !== room || room.guest !== guest) return reply({ error: 'La vinculación terminó.' })
+        const parsed = action.result[request.data.event].safeParse(response)
+        if (err || !parsed.success) return reply({ error: 'Sin confirmación. Revisá la venta antes de repetir la acción.' })
+        reply(parsed.data)
+      })
     })
 
     socket.on('link:ping', (sessionId: unknown, reply: Reply) => {
