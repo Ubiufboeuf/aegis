@@ -10,6 +10,7 @@ import { salesRouter } from './routers/salesRouter'
 import { corsMiddleware } from './config/cors'
 import { dashboardRouter } from './routers/dashboardRouter'
 import { createServerOptions } from './config/https'
+import { link } from './controllers/link/linkController'
 
 async function main () {
   try {
@@ -23,10 +24,10 @@ async function main () {
   const isDev = process.env.NODE_ENV === 'development'
   const app = express()
 
+  const acceptedOrigins = ['https://zenith-delta-dusky.vercel.app']
+
   app.disable('x-powered-by')
-  app.use(corsMiddleware({
-    acceptedOrigins: ['https://zenith-delta-dusky.vercel.app']
-  }))
+  app.use(corsMiddleware({ acceptedOrigins }))
 
   app.use(ROUTES.PRODUCTS, productsRouter)
   app.use(ROUTES.SALES, salesRouter)
@@ -41,6 +42,8 @@ async function main () {
   server.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`Servidor ${isDev ? 'HTTPS' : 'HTTP'} levantado en el puerto :${PORT}`)
   })
+
+  link({ server, acceptedOrigins })
 }
 
 await main()
