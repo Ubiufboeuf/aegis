@@ -19,7 +19,7 @@ const request = z.discriminatedUnion('event', [
   z.strictObject({ event: z.literal('product:code'), data: z.strictObject({ editor: uuid, code, target: z.enum(['MAIN','BARCODE_INTERNAL','BARCODE_PROVIDER','QR_INTERNAL']) }) }),
   z.strictObject({ event: z.literal('product:undo'), data: z.strictObject(version) }),
   z.strictObject({ event: z.literal('sale:read'), data: z.null() }),
-  z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code }) }),
+  z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code, productId: uuid.optional() }) }),
   z.strictObject({ event: z.literal('thunder:query'), data: z.strictObject({ ...version, query: z.string().trim().min(1).max(250) }) }),
   z.strictObject({ event: z.literal('thunder:apply'), data: z.strictObject({ ...version, planId: uuid, ids: z.array(uuid).min(1).max(300) }) })
 ])
@@ -34,6 +34,12 @@ const preview = z.strictObject({
 const error = z.strictObject({ error: z.string().max(512) })
 const receipt = z.strictObject({ value: z.string().max(512) }).or(error)
 
+const scanMatch = z.strictObject({
+  id: uuid, title: z.string().max(512), subtitle: z.string().max(512),
+  brand: z.string().max(128), mainCode: z.string().max(128),
+  salePrice: z.number(), saleCurrency: currency, stock: z.number()
+})
+
 export const action = {
   request,
   result: {
@@ -43,7 +49,7 @@ export const action = {
     'catalog:scan': receipt,
     'product:code': receipt,
     'product:undo': receipt,
-    'product:scan': receipt
+    'product:scan': receipt.or(z.strictObject({ value: z.strictObject({ matches: z.array(scanMatch).min(2) }) }))
   },
   update: z.union([snapshot, z.null()])
 }

@@ -215,3 +215,25 @@ test('El escaneo de catálogo solo se entrega en Productos y conserva ceros inic
   await visit('sale')
   expect((await scan(guest, input)).error).toBeTruthy()
 }))
+
+test('Link transmite las opciones de un código y valida el ID elegido', () => withServer(async (host, guest) => {
+  await send(host, 'create')
+  const invite = (await send(host, 'invite')).invitation
+  let hostId = ''
+  guest.on('link:state', state => { if (state) hostId = state.session.hostId })
+  await send(guest, 'join', invite.code)
+  const data = { draftId: crypto.randomUUID(), revision: 0, code: '00123' }
+  const matches = ['Azul', 'Verde'].map(subtitle => ({
+    id: crypto.randomUUID(), title: 'Mando', brand: '8BitDo', subtitle, mainCode: '00123',
+    salePrice: 15000, saleCurrency: 'UYU', stock: 4
+  }))
+  host.on('link:action', (_, action, reply) => {
+    reply({ value: action.data.productId === matches[1]!.id ? 'Verde' : { matches } })
+  })
+  const scan = (productId?: string) => guest.timeout(1500).emitWithAck('link:action', hostId, {
+    event: 'product:scan', data: { ...data, productId }
+  })
+  expect(await scan()).toEqual({ value: { matches } })
+  expect((await scan('inválido')).error).toBeTruthy()
+  expect(await scan(matches[1]!.id)).toEqual({ value: 'Verde' })
+}))
