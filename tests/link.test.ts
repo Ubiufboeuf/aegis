@@ -178,7 +178,7 @@ test('Destino permitido y lectura asociada al editor activo', () => withServer(a
   }
   const editor = crypto.randomUUID()
   const scan = (id: string) => guest.timeout(1500).emitWithAck('link:action', hostId, {
-    event: 'product:code', data: { editor: id, code: '00123' }
+    event: 'product:code', data: { editor: id, code: '00123', target: 'BARCODE_PROVIDER' }
   })
   expect((await scan(editor)).error).toBeTruthy()
   const changed = new Promise((resolve) => guest.once('link:state', resolve))

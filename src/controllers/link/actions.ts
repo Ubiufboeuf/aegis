@@ -16,7 +16,7 @@ const snapshot = z.strictObject({
 
 const request = z.discriminatedUnion('event', [
   z.strictObject({ event: z.literal('catalog:scan'), data: z.strictObject({ code }) }),
-  z.strictObject({ event: z.literal('product:code'), data: z.strictObject({ editor: uuid, code }) }),
+  z.strictObject({ event: z.literal('product:code'), data: z.strictObject({ editor: uuid, code, target: z.enum(['MAIN','BARCODE_INTERNAL','BARCODE_PROVIDER','QR_INTERNAL']) }) }),
   z.strictObject({ event: z.literal('product:undo'), data: z.strictObject(version) }),
   z.strictObject({ event: z.literal('sale:read'), data: z.null() }),
   z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code }) }),

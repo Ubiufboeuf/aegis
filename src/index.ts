@@ -1,3 +1,4 @@
+import { lensRouter, prepareLens } from './lens/router'
 import express from 'express'
 import { createServer as createHttpsServer } from 'node:https'
 import { createServer as createHttpServer } from 'node:http'
@@ -29,6 +30,7 @@ async function main () {
   app.disable('x-powered-by')
   app.use(corsMiddleware({ acceptedOrigins }))
 
+  if (process.env.LENS_ENABLED === '1') app.use('/lens', lensRouter)
   app.use(ROUTES.PRODUCTS, productsRouter)
   app.use(ROUTES.SALES, salesRouter)
   app.use(ROUTES.DASHBOARD, dashboardRouter)
@@ -44,6 +46,7 @@ async function main () {
   })
 
   link({ server, acceptedOrigins })
+  if (process.env.LENS_ENABLED === '1' && process.env.LENS_PRELOAD !== '0') prepareLens()
 }
 
 await main()
