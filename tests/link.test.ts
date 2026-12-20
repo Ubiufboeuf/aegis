@@ -5,7 +5,7 @@ import { link } from '../src/controllers/link/linkController'
 
 const origin = 'https://localhost:4321'
 
-async function withServer (run: (host: Socket, guest: Socket, other: Socket) => Promise<void>, invitationTTL?: number) {
+async function withServer (run: (host: Socket, guest: Socket, other: Socket) => Promise<void>, invitationTTL?: number, persist = false) {
   const server = createServer()
   const io = link({ server, acceptedOrigins: [origin], invitationTTL })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -14,6 +14,7 @@ async function withServer (run: (host: Socket, guest: Socket, other: Socket) => 
 
   const connect = () => client(`http://127.0.0.1:${address.port}`, {
     extraHeaders: { Origin: origin },
+    auth: { persist },
     transports: ['websocket'],
     reconnection: false,
     forceNew: true
@@ -128,4 +129,89 @@ test('Solo el anfitrión publica el resumen y se descartan campos ajenos a la ve
   host.emit('sale:update', guestId, { ...sale, payments: [] })
   host.emit('sale:update', guestId, sale)
   expect(await received).toEqual(sale)
+}))
+
+test('Al navegar se recupera la identidad y se rota la credencial privada', () => withServer(async (host, guest, other) => {
+  await send(host, 'create')
+  const { code } = (await send(host, 'invite')).invitation
+  const first = new Promise<{ key: string, device: { id: string } }>((resolve) => host.once('link:state', resolve))
+  await send(guest, 'join', code)
+  const state = await first
+  expect(state.key).toHaveLength(64)
+  expect(await send(other, 'resume', state.key)).toBe(false)
+  const waiting = new Promise<void>((resolve) => guest.once('link:state', () => resolve()))
+  host.disconnect()
+  await waiting
+  const next = new Promise<typeof state>((resolve) => other.once('link:state', resolve))
+  expect(await send(other, 'resume', state.key)).toBe(true)
+  const resumed = await next
+  expect(resumed.device.id).toBe(state.device.id)
+  expect(resumed.key).not.toBe(state.key)
+  await send(other, 'leave')
+  expect(await send(other, 'resume', resumed.key)).toBe(false)
+}, undefined, true))
+
+test('Solo el huésped vinculado puede solicitar la navegación al anfitrión', () => withServer(async (host, guest, other) => {
+  await send(host, 'create')
+  const { code } = (await send(host, 'invite')).invitation
+  let hostId = ''
+  guest.once('link:state', (state) => { hostId = state.session.hostId })
+  await send(guest, 'join', code)
+  expect(await send(other, 'navigate', hostId)).toBe(false)
+  host.once('link:navigate', (_, _destination, reply) => reply(false))
+  expect(await send(guest, 'navigate', hostId)).toBe(false)
+  host.once('link:navigate', (_, _destination, reply) => reply(true))
+  expect(await send(guest, 'navigate', hostId)).toBe(true)
+}))
+
+test('Destino permitido y lectura asociada al editor activo', () => withServer(async (host, guest) => {
+  await send(host, 'create')
+  const { code } = (await send(host, 'invite')).invitation
+  let hostId = ''
+  guest.on('link:state', (state) => { hostId = state.session.hostId })
+  await send(guest, 'join', code)
+  const navigate = (destination: string) => guest.timeout(1500).emitWithAck('link:navigate', { destination, hostId })
+  expect(await navigate('https://example.org')).toBe(false)
+  for (const route of ['sale', 'product', 'sales', 'products']) {
+    host.once('link:navigate', (_, destination, reply) => reply(route === destination))
+    expect(await navigate(route)).toBe(true)
+  }
+  const editor = crypto.randomUUID()
+  const scan = (id: string) => guest.timeout(1500).emitWithAck('link:action', hostId, {
+    event: 'product:code', data: { editor: id, code: '00123' }
+  })
+  expect((await scan(editor)).error).toBeTruthy()
+  const changed = new Promise((resolve) => guest.once('link:state', resolve))
+  host.emit('link:context', 'product', editor)
+  await changed
+  expect((await scan(crypto.randomUUID())).error).toBeTruthy()
+  host.once('link:action', (_, request, reply) => reply({ value: request.data.code }))
+  expect(await scan(editor)).toEqual({ value: '00123' })
+}))
+
+test('El escaneo de catálogo solo se entrega en Productos y conserva ceros iniciales', () => withServer(async (host, guest, other) => {
+  await send(host, 'create')
+  const { code } = (await send(host, 'invite')).invitation
+  let hostId = ''
+  guest.on('link:state', (state) => { hostId = state.session.hostId })
+  await send(guest, 'join', code)
+  const scan = (client: typeof guest, data: unknown) => client.timeout(1500).emitWithAck('link:action', hostId, {
+    event: 'catalog:scan', data
+  })
+  const visit = async (page: string) => {
+    const changed = new Promise((resolve) => guest.once('link:state', resolve))
+    host.emit('link:context', page)
+    await changed
+  }
+  const input = { code: ' 00123 ' }
+  expect((await scan(guest, input)).error).toBeTruthy()
+  await visit('products')
+  expect((await scan(other, input)).error).toBeTruthy()
+  for (const data of [{ code: ' ' }, { code: '1'.repeat(129) }, { ...input, draftId: crypto.randomUUID() }]) {
+    expect((await scan(guest, data)).error).toBeTruthy()
+  }
+  host.once('link:action', (_, request, reply) => reply({ value: request.data.code }))
+  expect(await scan(guest, input)).toEqual({ value: '00123' })
+  await visit('sale')
+  expect((await scan(guest, input)).error).toBeTruthy()
 }))

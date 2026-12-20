@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 const uuid = z.uuid()
+const code = z.string().trim().min(1).max(128)
 const version = { draftId: uuid, revision: z.int().nonnegative() }
 const currency = z.enum(['UYU', 'USD', 'EUR'])
 const line = z.strictObject({
@@ -9,13 +10,16 @@ const line = z.strictObject({
 })
 
 const snapshot = z.strictObject({
-  ...version, paused: z.boolean(), total: z.number(), currency,
+  ...version, undo: z.boolean().optional(), paused: z.boolean(), total: z.number(), currency,
   items: z.array(line).max(300)
 })
 
 const request = z.discriminatedUnion('event', [
+  z.strictObject({ event: z.literal('catalog:scan'), data: z.strictObject({ code }) }),
+  z.strictObject({ event: z.literal('product:code'), data: z.strictObject({ editor: uuid, code }) }),
+  z.strictObject({ event: z.literal('product:undo'), data: z.strictObject(version) }),
   z.strictObject({ event: z.literal('sale:read'), data: z.null() }),
-  z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code: z.string().trim().min(1).max(128) }) }),
+  z.strictObject({ event: z.literal('product:scan'), data: z.strictObject({ ...version, code }) }),
   z.strictObject({ event: z.literal('thunder:query'), data: z.strictObject({ ...version, query: z.string().trim().min(1).max(250) }) }),
   z.strictObject({ event: z.literal('thunder:apply'), data: z.strictObject({ ...version, planId: uuid, ids: z.array(uuid).min(1).max(300) }) })
 ])
@@ -36,6 +40,9 @@ export const action = {
     'sale:read': z.strictObject({ value: snapshot }).or(error),
     'thunder:query': z.strictObject({ value: preview }).or(error),
     'thunder:apply': receipt,
+    'catalog:scan': receipt,
+    'product:code': receipt,
+    'product:undo': receipt,
     'product:scan': receipt
   },
   update: z.union([snapshot, z.null()])

@@ -12,6 +12,8 @@ interface Props {
 }
 
 interface Member {
+  key?: string
+  timer?: ReturnType<typeof setTimeout>
   socket: Socket
   device: {
     id: string
@@ -19,6 +21,8 @@ interface Member {
     type: 'desktop' | 'mobile'
     role: 'host' | 'guest'
     connected: boolean
+    context?: string
+    editor?: string
   }
 }
 
@@ -50,7 +54,7 @@ function sync (room: Room) {
     id: room.id, hostId: room.host.device.id, createdAt: room.createdAt,
     devices: members.map(({ device }) => device)
   }
-  for (const { socket, device } of members) socket.emit('link:state', { session, device })
+  for (const { socket, device, key } of members) socket.emit('link:state', { session, device, key })
 }
 
 export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }: Props) {
@@ -65,6 +69,21 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
   const invitations = new Map<string, Room>()
   const attempts = new Map<string, { count: number, until: number }>()
 
+  const tickets = new Map<string, { room: Room, user: Member }>()
+
+  function forget (user: Member) {
+    clearTimeout(user.timer)
+    if (user.key) tickets.delete(user.key)
+    delete user.key
+  }
+
+  function issue (room: Room, user: Member) {
+    forget(user)
+    if (user.socket.handshake.auth?.persist !== true) return
+    user.key = randomBytes(32).toString('hex')
+    tickets.set(user.key, { room, user })
+  }
+
   function revoke (room: Room) {
     if (!room.invitation) return
     invitations.delete(room.invitation.code)
@@ -75,6 +94,8 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
   function leave (socket: Socket) {
     const room = rooms.get(socket.id)
     if (!room) return
+    forget(room.host)
+    if (room.guest) forget(room.guest)
     rooms.delete(socket.id)
     socket.emit('link:state', null)
     if (room.host.socket === socket) {
@@ -85,12 +106,77 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       }
     } else {
       delete room.guest
-      sync(room)
+      if (!room.host.socket.connected) rooms.delete(room.host.socket.id)
+      else sync(room)
     }
   }
 
   io.on('connection', (socket) => {
-    socket.on('disconnect', () => leave(socket))
+    socket.on('disconnect', () => {
+      const room = rooms.get(socket.id)
+      if (!room) return
+      const user = room.host.socket === socket ? room.host : room.guest
+      if (!user?.key) return leave(socket)
+      delete user.device.context
+      delete user.device.editor
+      user.device.connected = false
+      user.timer = setTimeout(() => leave(socket), 30000)
+      sync(room)
+    })
+
+    socket.on('link:resume', (key: unknown, reply: (ok: boolean) => void) => {
+      if (typeof reply !== 'function') return
+      const ticket = typeof key === 'string' && tickets.get(key)
+      if (!ticket || rooms.has(socket.id) || ticket.user.device.connected) return reply(false)
+      const { user, room } = ticket
+      rooms.delete(user.socket.id)
+      user.socket = socket
+      user.device.connected = true
+      rooms.set(socket.id, room)
+      issue(room, user)
+      sync(room)
+      reply(true)
+    })
+
+    socket.on('link:context', (context: string, editor?: string) => {
+      const room = rooms.get(socket.id)
+      if (!room || room.host.socket !== socket || !['hub', 'sale', 'camera', 'other', 'products', 'sales', 'product'].includes(context)) return
+      if (context === 'product' && (typeof editor !== 'string' || !/^[a-f0-9-]{36}$/.test(editor))) return
+      if (context !== 'product') editor = undefined
+      if (room.host.device.context === context && room.host.device.editor === editor) return
+      room.host.device.editor = editor
+      room.host.device.context = context
+      sync(room)
+    })
+
+    let sending = false
+    socket.on('link:photo', (target: string, bytes: unknown, reply: (ok: boolean) => void) => {
+      if (typeof reply !== 'function') return
+      const room = rooms.get(socket.id)
+      if (!room || room.guest?.socket !== socket || room.host.device.id !== target ||
+          (room.host.device.context !== 'camera' && room.host.device.context !== 'product') || !room.host.socket.connected || sending ||
+          !Buffer.isBuffer(bytes) || bytes.length > 650000 || bytes[0] !== 255 || bytes[1] !== 216) return reply(false)
+      sending = true
+      room.host.socket.timeout(30000).emit('link:photo', room.guest.device.id, bytes, (err: Error | null, ok: boolean) => {
+        sending = false
+        reply(!err && ok === true && room.guest?.socket === socket)
+      })
+    })
+
+    let asking = false
+    socket.on('link:navigate', (target: string | { hostId: string, destination: string }, reply: (ok: boolean) => void) => {
+      if (typeof reply !== 'function') return
+      const room = rooms.get(socket.id)
+      const hostId = typeof target === 'string' ? target : target?.hostId
+      const destination = typeof target === 'string' ? 'sale' : target?.destination
+      if (!['sale', 'product', 'sales', 'products'].includes(destination)) return reply(false)
+      if (asking || room?.guest?.socket !== socket || room.host.device.id !== hostId || !room.host.socket.connected) return reply(false)
+      asking = true
+      room.host.socket.timeout(30000).emit('link:navigate', room.guest.device.id, destination, (err: Error | null, ok: boolean) => {
+        asking = false
+        reply(!err && ok === true && room.guest?.socket === socket)
+      })
+    })
 
     socket.on('link:create', (_, reply: Reply) => {
       if (typeof reply !== 'function') return
@@ -139,6 +225,8 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       // Consumir ambas credenciales antes de aceptar otro ingreso.
       revoke(room)
       room.guest = member(socket, 'guest')
+      issue(room, room.host)
+      issue(room, room.guest)
       rooms.set(socket.id, room)
       sync(room)
       reply({})
@@ -162,20 +250,26 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     socket.on('link:action', (hostId: unknown, payload: unknown, reply: (value: unknown) => void) => {
       if (typeof reply !== 'function') return
       const room = rooms.get(socket.id)
-      if (!room || room.guest?.socket !== socket || room.host.device.id !== hostId) {
+      if (!room || !room.host.socket.connected || room.guest?.socket !== socket || room.host.device.id !== hostId) {
         return reply({ error: 'No hay un anfitrión vinculado.' })
       }
       const request = action.request.safeParse(payload)
       if (!request.success) return reply({ error: 'Acción inválida.' })
+      if (request.data.event === 'catalog:scan' && room.host.device.context !== 'products') {
+        return reply({ error: 'El anfitrión ya no está en Productos.' })
+      }
+      if (request.data.event === 'product:code' && room.host.device.editor !== request.data.data.editor) {
+        return reply({ error: 'El formulario cambió.' })
+      }
       if (pending) return reply({ error: 'Esperá a que termine la acción anterior.' })
 
       pending = true
       const guest = room.guest
-      room.host.socket.timeout(4500).emit('link:action', guest.device.id, request.data, (err: Error | null, response: unknown) => {
+      room.host.socket.timeout(30000).emit('link:action', guest.device.id, request.data, (err: Error | null, response: unknown) => {
         pending = false
         if (rooms.get(socket.id) !== room || room.guest !== guest) return reply({ error: 'La vinculación terminó.' })
         const parsed = action.result[request.data.event].safeParse(response)
-        if (err || !parsed.success) return reply({ error: 'Sin confirmación. Revisá la venta antes de repetir la acción.' })
+        if (err || !parsed.success) return reply({ error: 'Sin confirmación. Revisá el resultado antes de repetir la acción.' })
         reply(parsed.data)
       })
     })
