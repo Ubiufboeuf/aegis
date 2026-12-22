@@ -1,3 +1,4 @@
+import { notifySyncCommit } from '@/sync/commits'
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
 import type { CreateProductResult, GetProductRequestQuery, GetProductsRequestQuery, Product, ProductCode, ProductCodesServiceResult, ProductEvent, ProductInclude, ProductIncludeOption, ProductQueryOptions, ProductsQueryOptions, ProductsServiceResult, ProductWithCodes, ProductWithEvents, CreateProduct, ProductListItem } from '@/types/productsTypes'
@@ -479,6 +480,7 @@ async function createNewProduct (product: CreateProduct, images: ProductImageInp
 
   try {
     await db.batch(stmts, 'write')
+    notifySyncCommit()
   } catch (err) {
     if (!await isProductAlreadyCreated(product.id, requestHash)) {
       throw err

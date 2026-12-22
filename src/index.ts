@@ -2,7 +2,9 @@ import { lensRouter, prepareLens } from './lens/router'
 import express from 'express'
 import { createServer as createHttpsServer } from 'node:https'
 import { createServer as createHttpServer } from 'node:http'
-import { connectToDB } from '@/config/db'
+import { attachSyncRealtime } from './sync/realtime'
+import { readSyncHead } from './sync/head'
+import { connectToDB, db } from '@/config/db'
 import { getErrorsDetails } from '@/errors'
 import { PORT } from '@/lib/constants/envConstants'
 import { ROUTES } from './lib/routes'
@@ -11,6 +13,7 @@ import { salesRouter } from './routers/salesRouter'
 import { corsMiddleware } from './config/cors'
 import { dashboardRouter } from './routers/dashboardRouter'
 import { createServerOptions } from './config/https'
+import { syncRouter } from './sync/router'
 import { link } from './controllers/link/linkController'
 
 async function main () {
@@ -31,6 +34,7 @@ async function main () {
   app.use(corsMiddleware({ acceptedOrigins }))
 
   if (process.env.LENS_ENABLED === '1') app.use('/lens', lensRouter)
+  app.use('/sync/v1', syncRouter)
   app.use(ROUTES.PRODUCTS, productsRouter)
   app.use(ROUTES.SALES, salesRouter)
   app.use(ROUTES.DASHBOARD, dashboardRouter)
@@ -45,7 +49,9 @@ async function main () {
     console.log(`Servidor ${isDev ? 'HTTPS' : 'HTTP'} levantado en el puerto :${PORT}`)
   })
 
-  link({ server, acceptedOrigins })
+  const io = link({ server, acceptedOrigins })
+  const realtime = attachSyncRealtime(io, { readHead: () => readSyncHead(db) })
+  server.once('close', realtime.close)
   if (process.env.LENS_ENABLED === '1' && process.env.LENS_PRELOAD !== '0') prepareLens()
 }
 

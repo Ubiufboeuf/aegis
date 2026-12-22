@@ -1,3 +1,4 @@
+import { notifySyncCommit } from '@/sync/commits'
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
 import { SaleDetailSchema, SalePaymentSchema, SaleSchema } from '@/schemas/salesSchemas'
@@ -622,6 +623,7 @@ export async function createSaleByPayload (payload: SalePayload, requestId: stri
     }
 
     await transaction.commit()
+    notifySyncCommit()
 
     return {
       success: true,

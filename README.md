@@ -95,3 +95,9 @@ bun run start
 ## Licencia
 
 Este proyecto está bajo la licencia [MIT](https://github.com/Ubiufboeuf/aegis/blob/main/LICENSE.md).
+
+### Zenith Sync
+
+Ejecutá `bun run sync:migrate` con las variables de conexión habituales antes de activar la sincronización. La migración crea un registro incremental de productos y ventas mediante triggers transaccionales. Las rutas de lectura son `GET /sync/v1/products` y `GET /sync/v1/sales`. Después de restaurar una BD, ejecutá `bun run sync:migrate -- --reset` para cambiar la generación y reconstruir las referencias. Consultá la documentación de Zenith Sync.
+
+La sincronización en tiempo real utiliza el namespace Socket.IO `/sync-v1`. Después de confirmar una escritura, Aegis agrupa los avisos y publica las revisiones por recurso. Un chequeo compartido cada 30 segundos cubre escrituras de otras instancias si hay suscriptores. Si ya aplicaste la migración de Sync, no necesitas repetirla para estas notificaciones.

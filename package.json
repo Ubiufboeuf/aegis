@@ -7,7 +7,8 @@
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
     "dev:local": "NODE_ENV=development DB=local bun --watch src/index.ts",
-    "test:local": "DB=local bun test"
+    "test:local": "DB=local bun test",
+    "sync:migrate": "bun scripts/migrate-sync.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
