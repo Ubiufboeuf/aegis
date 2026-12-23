@@ -1,3 +1,4 @@
+import { updateProductService } from '@/services/productUpdateService'
 import { HttpError } from '@/errors/HttpError'
 import { ProductsQuerySchema } from '@/schemas/productsSchemas'
 import { cursorToB64 } from '@/services/cursorService'
@@ -206,5 +207,17 @@ export async function getProductThumbnail (req: Request<{ id: string; imageId: s
     console.error(err)
 
     return failure(res, 'Error recuperando la miniatura', { status: 500 })
+  }
+}
+
+export async function updateProduct (req: Request<{ id: string }>, res: Response) {
+  try {
+    const input = req.is('multipart/form-data') ? await parseProductCreation(req, res) : { data: req.body, images: [] }
+    await updateProductService(req.params.id, input.data, input.images)
+    return success(res, { id: req.params.id })
+  } catch (error) {
+    if (error instanceof HttpError) return failure(res, error.message, { status: error.statusCode })
+    console.error(error)
+    return failure(res, 'No se pudo actualizar el producto', { status: 500 })
   }
 }
