@@ -18,7 +18,7 @@ async function until (condition: () => boolean, timeout = 2000) {
 }
 
 async function fixture (run: (context: {
-  socket: (namespace?: string) => Socket
+  socket: (namespace?: string, transport?: 'websocket' | 'polling', originOverride?: string) => Socket
   head: SyncHead
   reads: () => number
   fail: (value: boolean) => void
@@ -40,9 +40,9 @@ async function fixture (run: (context: {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Puerto no disponible')
   const sockets: Socket[] = []
-  function socket (namespace = '/sync-v1') {
+  function socket (namespace = '/sync-v1', transport: 'websocket' | 'polling' = 'websocket', originOverride = origin) {
     const client = connect('http://127.0.0.1:' + (address as { port: number }).port + namespace, {
-      transports: ['websocket'], extraHeaders: { Origin: origin },
+      transports: [transport], extraHeaders: { Origin: originOverride },
       autoConnect: false, reconnection: false, forceNew: true
     })
     sockets.push(client)
@@ -116,3 +116,23 @@ test('poll checks external changes only while subscribed and recovers after DB e
   await until(() => reconnected !== undefined)
   expect(reconnected).toEqual(head)
 }, 40))
+
+test('Sync push works over long polling when WebSocket is unavailable and rejects unknown origins', () => fixture(async ({ socket, head }) => {
+  const a = socket('/sync-v1', 'polling'), b = socket()
+  const denied = socket('/sync-v1', 'polling', 'https://untrusted.example')
+  const receivedA: SyncHead[] = [], receivedB: SyncHead[] = []
+  let rejected = false
+  a.on('sync:head', event => receivedA.push(event))
+  b.on('sync:head', event => receivedB.push(event))
+  denied.on('connect_error', () => { rejected = true })
+  a.connect(); b.connect(); denied.connect()
+  await until(() => receivedA.length === 1 && receivedB.length === 1 && rejected)
+  expect(a.io.engine.transport.name).toBe('polling')
+  expect(denied.connected).toBe(false)
+  head.revisions.products = 5
+  head.revisions.sales = 6
+  notifySyncCommit()
+  await until(() => receivedA.length === 2 && receivedB.length === 2)
+  expect(receivedA[1]).toEqual(head)
+  expect(receivedB[1]).toEqual(head)
+}, 30000))

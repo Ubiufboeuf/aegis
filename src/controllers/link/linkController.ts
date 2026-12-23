@@ -60,7 +60,10 @@ function sync (room: Room) {
 export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }: Props) {
   const origins = new Set([...envOrigins, ...acceptedOrigins].filter(Boolean))
   const io = new Server(server, {
-    transports: ['websocket'],
+    // Keep Link's client on WebSocket; Sync can also receive push events
+    // through Engine.IO long polling when a proxy blocks WebSocket upgrades.
+    transports: ['websocket', 'polling'],
+    cors: { origin: [...origins], methods: ['GET', 'POST'] },
     allowRequest: (req, callback) => callback(null, origins.has(req.headers.origin ?? ''))
   })
 
