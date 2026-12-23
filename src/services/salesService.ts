@@ -1,3 +1,4 @@
+import { salePackageStatements } from '@/packages/inventory'
 import { notifySyncCommit } from '@/sync/commits'
 /* eslint-disable no-useless-assignment */
 import { db } from '@/config/db'
@@ -606,6 +607,9 @@ export async function createSaleByPayload (payload: SalePayload, requestId: stri
     }
 
     const stmts = getCreateSaleStatements(sale, requestId, requestHash)
+    const packages = await salePackageStatements(transaction, payload, sale.id)
+    stmts.splice(1, 0, ...packages.before)
+    stmts.push(...packages.after)
     const results = await transaction.batch(
       stmts.map(({ sql, args }) => ({ sql, args }))
     )

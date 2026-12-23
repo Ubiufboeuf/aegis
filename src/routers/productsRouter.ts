@@ -1,7 +1,9 @@
+import { packagesRouter } from '@/packages/router'
 import { createProduct, getProduct, getProductCodes, getProductImage, getProductImages, getProducts, getProductThumbnail, queryProducts, resolveCodes } from '@/controllers/productsController'
 import { json, Router } from 'express'
 
 export const productsRouter = Router()
+productsRouter.use('/packages', packagesRouter)
 
 productsRouter.get('/', getProducts)
 productsRouter.post('/', createProduct)

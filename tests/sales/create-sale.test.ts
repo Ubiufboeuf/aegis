@@ -1,3 +1,4 @@
+import { changePackages } from '@/packages/inventory'
 import { beforeAll, beforeEach, afterEach, afterAll, describe, expect, test } from 'bun:test'
 
 import { connectToDB, db } from '@/config/db'
@@ -13,7 +14,7 @@ beforeAll(async () => {
 
   await connectToDB()
 
-  const result = await db.execute('SELECT id FROM products LIMIT 1')
+  const result = await db.execute('SELECT id FROM products WHERE id NOT IN (SELECT productId FROM packageLinks UNION SELECT boxId FROM packageLinks) LIMIT 1')
 
   productId = String(result.rows[0]?.id)
 })
@@ -339,5 +340,62 @@ describe('Idempotencia de ventas', () => {
 
     expect(second).toEqual(first)
     expect(await getState()).toEqual(before)
+  })
+})
+
+describe('Cajas como productos independientes', () => {
+  let box: string
+  async function setup (policy: 'auto' | 'inherit' | 'manual' = 'inherit') {
+    box = crypto.randomUUID()
+    await db.execute({ sql: `INSERT INTO products(id,title,costPrice,costCurrency,salePrice,saleCurrency,stock)
+      VALUES(?,'BULK test',100,'UYU',1000,'UYU',2)`, args: [box] })
+    await db.execute({ sql: 'UPDATE products SET stock=6 WHERE id=?', args: [productId] })
+    await changePackages(productId,{ action:'configure', boxId:box, size:25, policy, revision:0 })
+  }
+  afterEach(async () => {
+    await db.execute({ sql:'DELETE FROM packageLinks WHERE productId=?',args:[productId] })
+  })
+  async function balances () {
+    const result = await db.execute({ sql:'SELECT u.stock AS units,b.stock AS boxes FROM products u,products b WHERE u.id=? AND b.id=?',args:[productId,box] })
+    return result.rows[0]
+  }
+  test('Abre una sola vez al reintentar',async () => {
+    await setup()
+    const key = crypto.randomUUID()
+    await createSale(createPayload(4,4),key)
+    await createSale(createPayload(4,4),key)
+    expect(await balances()).toMatchObject({ units:23,boxes:1 })
+  })
+  test('Respeta la preferencia manual y acepta saldo negativo',async () => {
+    await setup()
+    await createSale({...createPayload(8),autoOpenBoxes:false},crypto.randomUUID())
+    expect(await balances()).toMatchObject({ units:-2,boxes:2 })
+  })
+  test('Reserva primero la caja vendida y permite faltantes',async () => {
+    await setup('auto')
+    const sale = createPayload(60,1)
+    sale.details[1]!.productId = box
+    await createSale({...sale,autoOpenBoxes:false},crypto.randomUUID())
+    expect(await balances()).toMatchObject({ units:-29,boxes:0 })
+  })
+  test('Venta directa de más cajas que las disponibles',async () => {
+    await setup()
+    const sale = createPayload(3)
+    sale.details[0]!.productId = box
+    await createSale(sale,crypto.randomUUID())
+    expect(await balances()).toMatchObject({ units:6,boxes:-1 })
+  })
+  test('Apertura manual y revisión',async () => {
+    await setup()
+    const change = { action:'open',count:1,revision:1 } as const
+    await changePackages(productId,change)
+    await expect(changePackages(productId,change)).rejects.toThrow()
+    expect(await balances()).toMatchObject({ units:31,boxes:1 })
+  })
+  test('Revierte ambas existencias si falla el registro',async () => {
+    await setup()
+    await db.execute("CREATE TRIGGER test_fail_movement BEFORE INSERT ON packageMovements BEGIN SELECT RAISE(ABORT, 'fallo'); END")
+    await expect(createSale(createPayload(60), crypto.randomUUID())).rejects.toThrow()
+    expect(await balances()).toMatchObject({ units:6,boxes:2 })
   })
 })

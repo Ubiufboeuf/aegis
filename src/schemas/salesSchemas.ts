@@ -24,6 +24,7 @@ export const SaleFullSchema = SaleSchema.extend({
 })
 
 export const SalePayloadSchema = z.object({
+  autoOpenBoxes: z.boolean().optional(),
   documentType: z.enum(SALE_DOCUMENT_TYPE),
   saleType: z.enum(SALE_TYPE),
   currency: z.enum(CURRENCIES),
@@ -46,6 +47,7 @@ export const SalePayloadSchema = z.object({
   details: z.array(z.object({
     productId: z.uuid({ version: 'v4' }),
     quantity: z.number().positive(),
+    pack: z.object({ size: z.int().min(2).max(1000000), count: z.int().positive() }).optional(),
     unitPriceAtMoment: z.int().nonnegative(),
     ivaRate: z.union([
       z.literal(0),
