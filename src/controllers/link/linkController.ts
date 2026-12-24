@@ -30,7 +30,8 @@ interface Room {
   id: string
   createdAt: number
   host: Member
-  guest?: Member
+  guests: Map<string, Member>
+  sequence: number
   invitation?: { code: string, token: string, expiresAt: number }
 }
 
@@ -49,12 +50,16 @@ function member (socket: Socket, role: 'host' | 'guest'): Member {
 }
 
 function sync (room: Room) {
-  const members = room.guest ? [room.host, room.guest] : [room.host]
+  const members = [room.host, ...room.guests.values()]
   const session = {
     id: room.id, hostId: room.host.device.id, createdAt: room.createdAt,
     devices: members.map(({ device }) => device)
   }
-  for (const { socket, device, key } of members) socket.emit('link:state', { session, device, key })
+  for (const { socket, device, key } of members) {
+    if (!socket.connected) continue
+    const view = device.role === 'host' ? session : { ...session, devices: [room.host.device, device] }
+    socket.emit('link:state', { session: view, device, key })
+  }
 }
 
 export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }: Props) {
@@ -67,7 +72,7 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     allowRequest: (req, callback) => callback(null, origins.has(req.headers.origin ?? ''))
   })
 
-  // Una sesión por socket y un huésped por anfitrión en esta primera versión.
+  // Una sesión por socket.
   const rooms = new Map<string, Room>()
   const invitations = new Map<string, Room>()
   const attempts = new Map<string, { count: number, until: number }>()
@@ -97,29 +102,26 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
   function leave (socket: Socket) {
     const room = rooms.get(socket.id)
     if (!room) return
-    forget(room.host)
-    if (room.guest) forget(room.guest)
-    rooms.delete(socket.id)
-    socket.emit('link:state', null)
-    if (room.host.socket === socket) {
-      revoke(room)
-      if (room.guest) {
-        rooms.delete(room.guest.socket.id)
-        room.guest.socket.emit('link:state', null)
-      }
-    } else {
-      delete room.guest
-      if (!room.host.socket.connected) rooms.delete(room.host.socket.id)
-      else sync(room)
+    const closing = room.host.socket === socket
+    const departing = closing ? [room.host, ...room.guests.values()] : [room.guests.get(socket.id)]
+    for (const user of departing) {
+      if (!user) continue
+      forget(user)
+      rooms.delete(user.socket.id)
+      room.guests.delete(user.socket.id)
+      user.socket.emit('link:state', null)
     }
+    if (closing) revoke(room)
+    else sync(room)
   }
 
   io.on('connection', (socket) => {
     socket.on('disconnect', () => {
       const room = rooms.get(socket.id)
       if (!room) return
-      const user = room.host.socket === socket ? room.host : room.guest
+      const user = room.host.socket === socket ? room.host : room.guests.get(socket.id)
       if (!user?.key) return leave(socket)
+      if (user === room.host) revoke(room)
       delete user.device.context
       delete user.device.editor
       user.device.connected = false
@@ -133,6 +135,10 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       if (!ticket || rooms.has(socket.id) || ticket.user.device.connected) return reply(false)
       const { user, room } = ticket
       rooms.delete(user.socket.id)
+      if (user !== room.host) {
+        room.guests.delete(user.socket.id)
+        room.guests.set(socket.id, user)
+      }
       user.socket = socket
       user.device.connected = true
       rooms.set(socket.id, room)
@@ -156,13 +162,13 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     socket.on('link:photo', (target: string, bytes: unknown, reply: (ok: boolean) => void) => {
       if (typeof reply !== 'function') return
       const room = rooms.get(socket.id)
-      if (!room || room.guest?.socket !== socket || room.host.device.id !== target ||
+      if (!room || room.guests.get(socket.id)?.socket !== socket || room.host.device.id !== target ||
           (room.host.device.context !== 'camera' && room.host.device.context !== 'product') || !room.host.socket.connected || sending ||
           !Buffer.isBuffer(bytes) || bytes.length > 650000 || bytes[0] !== 255 || bytes[1] !== 216) return reply(false)
       sending = true
-      room.host.socket.timeout(30000).emit('link:photo', room.guest.device.id, bytes, (err: Error | null, ok: boolean) => {
+      room.host.socket.timeout(30000).emit('link:photo', room.guests.get(socket.id)!.device.id, bytes, (err: Error | null, ok: boolean) => {
         sending = false
-        reply(!err && ok === true && room.guest?.socket === socket)
+        reply(!err && ok === true && room.guests.get(socket.id)?.socket === socket)
       })
     })
 
@@ -173,11 +179,11 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       const hostId = typeof target === 'string' ? target : target?.hostId
       const destination = typeof target === 'string' ? 'sale' : target?.destination
       if (!['sale', 'product', 'sales', 'products'].includes(destination)) return reply(false)
-      if (asking || room?.guest?.socket !== socket || room.host.device.id !== hostId || !room.host.socket.connected) return reply(false)
+      if (asking || room?.guests.get(socket.id)?.socket !== socket || room.host.device.id !== hostId || !room.host.socket.connected) return reply(false)
       asking = true
-      room.host.socket.timeout(30000).emit('link:navigate', room.guest.device.id, destination, (err: Error | null, ok: boolean) => {
+      room.host.socket.timeout(30000).emit('link:navigate', room.guests.get(socket.id)!.device.id, destination, (err: Error | null, ok: boolean) => {
         asking = false
-        reply(!err && ok === true && room.guest?.socket === socket)
+        reply(!err && ok === true && room.guests.get(socket.id)?.socket === socket)
       })
     })
 
@@ -185,7 +191,7 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       if (typeof reply !== 'function') return
       const current = rooms.get(socket.id)
       if (current && current.host.socket !== socket) return reply({ error: 'Ya estás en otra sesión.' })
-      const room = current ?? { id: randomUUID(), createdAt: Date.now(), host: member(socket, 'host') }
+      const room = current ?? { id: randomUUID(), createdAt: Date.now(), host: member(socket, 'host'), guests: new Map<string, Member>(), sequence: 0 }
       rooms.set(socket.id, room)
       sync(room)
       reply({})
@@ -194,7 +200,7 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     socket.on('link:invite', (_, reply: Reply) => {
       if (typeof reply !== 'function') return
       const room = rooms.get(socket.id)
-      if (!room || room.host.socket !== socket || room.guest) return reply({ error: 'No podés invitar ahora.' })
+      if (!room || room.host.socket !== socket) return reply({ error: 'No podés invitar ahora.' })
       let code: string
       do {
         code = String(randomInt(100000, 1000000))
@@ -205,6 +211,11 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       invitations.set(code, room)
       invitations.set(token, room)
       reply({ invitation: { code, token, ttlMs } })
+    })
+
+    socket.on('link:cancel', () => {
+      const room = rooms.get(socket.id)
+      if (room?.host.socket === socket) revoke(room)
     })
 
     socket.on('link:join', (code: unknown, reply: Reply) => {
@@ -219,7 +230,7 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       if (limit.count >= 8) return reply({ error: 'Demasiados intentos. Esperá un minuto.' })
       const room = typeof code === 'string' ? invitations.get(code) : undefined
       if (room?.invitation && room.invitation.expiresAt <= now) revoke(room)
-      if (!room?.invitation || room.guest) {
+      if (!room?.invitation || !room.host.socket.connected) {
         limit.count++
         attempts.set(address, limit)
         return reply({ error: 'El código es incorrecto, ya se usó o venció.' })
@@ -227,11 +238,22 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
 
       // Consumir ambas credenciales antes de aceptar otro ingreso.
       revoke(room)
-      room.guest = member(socket, 'guest')
-      issue(room, room.host)
-      issue(room, room.guest)
+      const guest = member(socket, 'guest')
+      guest.device.name += ' ' + ++room.sequence
+      room.guests.set(socket.id, guest)
+      if (!room.host.key) issue(room, room.host)
+      issue(room, guest)
       rooms.set(socket.id, room)
       sync(room)
+      reply({})
+    })
+
+    socket.on('link:remove', (id: unknown, reply: Reply) => {
+      if (typeof reply !== 'function') return
+      const room = rooms.get(socket.id)
+      const guest = room?.host.socket === socket && [...room.guests.values()].find(user => user.device.id === id)
+      if (!guest) return reply({ error: 'Dispositivo no disponible.' })
+      leave(guest.socket)
       reply({})
     })
 
@@ -244,16 +266,18 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     // El destino siempre se resuelve desde la sesión del remitente.
     socket.on('sale:update', (peerId: unknown, data: unknown) => {
       const room = rooms.get(socket.id)
-      if (!room?.guest || room.host.socket !== socket || room.guest.device.id !== peerId) return
+      if (!room || room.host.socket !== socket) return
+      const guest = [...room.guests.values()].find(user => user.device.id === peerId)
+      if (!guest?.device.connected) return
       const update = action.update.safeParse(data)
-      if (update.success) room.guest.socket.emit('sale:update', room.host.device.id, update.data)
+      if (update.success) guest.socket.emit('sale:update', room.host.device.id, update.data)
     })
 
     let pending = false
     socket.on('link:action', (hostId: unknown, payload: unknown, reply: (value: unknown) => void) => {
       if (typeof reply !== 'function') return
       const room = rooms.get(socket.id)
-      if (!room || !room.host.socket.connected || room.guest?.socket !== socket || room.host.device.id !== hostId) {
+      if (!room || !room.host.socket.connected || room.guests.get(socket.id)?.socket !== socket || room.host.device.id !== hostId) {
         return reply({ error: 'No hay un anfitrión vinculado.' })
       }
       const request = action.request.safeParse(payload)
@@ -267,10 +291,10 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
       if (pending) return reply({ error: 'Esperá a que termine la acción anterior.' })
 
       pending = true
-      const guest = room.guest
+      const guest = room.guests.get(socket.id)!
       room.host.socket.timeout(30000).emit('link:action', guest.device.id, request.data, (err: Error | null, response: unknown) => {
         pending = false
-        if (rooms.get(socket.id) !== room || room.guest !== guest) return reply({ error: 'La vinculación terminó.' })
+        if (rooms.get(socket.id) !== room || room.guests.get(socket.id) !== guest) return reply({ error: 'La vinculación terminó.' })
         const parsed = action.result[request.data.event].safeParse(response)
         if (err || !parsed.success) return reply({ error: 'Sin confirmación. Revisá el resultado antes de repetir la acción.' })
         reply(parsed.data)
@@ -280,8 +304,9 @@ export function link ({ server, acceptedOrigins, invitationTTL: ttlMs = 90_000 }
     socket.on('link:ping', (sessionId: unknown, reply: Reply) => {
       if (typeof reply !== 'function') return
       const room = rooms.get(socket.id)
-      if (!room?.guest || room.id !== sessionId) return reply({ error: 'No hay un dispositivo vinculado.' })
-      const peer = room.host.socket === socket ? room.guest : room.host
+      if (!room?.guests.size || room.id !== sessionId) return reply({ error: 'No hay un dispositivo vinculado.' })
+      const peer = room.host.socket === socket ? [...room.guests.values()].find(user => user.device.connected) : room.host
+      if (!peer?.device.connected) return reply({ error: 'Sin conexión.' })
       peer.socket.timeout(3000).emit('link:ping', room.id, (error: Error | null, received: boolean) => {
         reply(error || !received ? { error: 'El otro dispositivo no respondió.' } : {})
       })

@@ -5,7 +5,7 @@ import { link } from '../src/controllers/link/linkController'
 
 const origin = 'https://localhost:4321'
 
-async function withServer (run: (host: Socket, guest: Socket, other: Socket) => Promise<void>, invitationTTL?: number, persist = false) {
+async function withServer (run: (host: Socket, guest: Socket, other: Socket, connect: () => Socket) => Promise<void>, invitationTTL?: number, persist = false) {
   const server = createServer()
   const io = link({ server, acceptedOrigins: [origin], invitationTTL })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -25,7 +25,7 @@ async function withServer (run: (host: Socket, guest: Socket, other: Socket) => 
       socket.once('connect', resolve)
       socket.once('connect_error', reject)
     })))
-    await run(...sockets)
+    await run(...sockets, connect)
   } finally {
     for (const socket of sockets) socket.disconnect()
     await io.close()
@@ -36,7 +36,7 @@ function send (socket: Socket, event: string, value?: string) {
   return socket.timeout(1500).emitWithAck('link:' + event, value)
 }
 
-test('Renovar invalida el PIN y el QR. Solo puede entrar un huésped.', () => withServer(async (host, guest, other) => {
+test('Renovar invalida el PIN y el QR. Un ingreso por invitación.', () => withServer(async (host, guest, other) => {
   await send(host, 'create')
   const old = (await send(host, 'invite')).invitation
   const { code, token } = (await send(host, 'invite')).invitation
@@ -46,7 +46,7 @@ test('Renovar invalida el PIN y el QR. Solo puede entrar un huésped.', () => wi
 
   const results = await Promise.all([send(guest, 'join', code), send(other, 'join', token)])
   expect(results.filter((result) => !result.error)).toHaveLength(1)
-  expect((await send(host, 'invite')).error).toBeTruthy()
+  expect((await send(host, 'invite')).invitation).toBeTruthy()
   await send(guest, 'leave')
   await send(other, 'leave')
   expect((await send(guest, 'join', code)).error).toBeTruthy()
@@ -237,3 +237,65 @@ test('Link transmite las opciones de un código y valida el ID elegido', () => w
   expect((await scan('inválido')).error).toBeTruthy()
   expect(await scan(matches[1]!.id)).toEqual({ value: 'Verde' })
 }))
+
+test('Dos huéspedes independientes, expulsión selectiva y cierre global', () => withServer(async (host, first, second) => {
+  let id = ''
+  let hostId = ''
+  first.on('link:state', state => { if (state) id = state.device.id })
+  second.on('link:state', state => { if (state) hostId = state.session.hostId })
+  await send(host, 'create')
+  for (const guest of [first, second]) {
+    expect(await send(guest, 'join', (await send(host, 'invite')).invitation.code)).toEqual({})
+  }
+  expect((await send(second, 'remove', id)).error).toBeTruthy()
+  host.on('link:navigate', (_, __, reply) => reply(true))
+  expect(await Promise.all([first, second].map(g => send(g, 'navigate', hostId)))).toEqual([true, true])
+  expect(await send(host, 'remove', id)).toEqual({})
+  expect(await send(first, 'navigate', hostId)).toBe(false)
+  expect(await send(second, 'navigate', hostId)).toBe(true)
+  await send(host, 'leave')
+  expect(await send(second, 'create')).toEqual({})
+}, undefined, true))
+
+test('Doce huéspedes, reanudación individual y distribución selectiva', () => withServer(async (host, first, second, connect) => {
+  const guests = [first, second, ...Array.from({ length: 10 }, connect)]
+  const resumed = connect()
+  try {
+    await send(host, 'create')
+    const ids: string[] = []
+    let ticket = ''
+    let size = 0
+    host.on('link:state', state => { size = state?.session.devices.length ?? 0 })
+    for (const guest of guests) {
+      guest.on('link:state', state => {
+        if (!state) return
+        if (!ids.includes(state.device.id)) ids.push(state.device.id)
+        if (guest === first) ticket = state.key
+      })
+      const { code } = (await send(host, 'invite')).invitation
+      expect(await send(guest, 'join', code)).toEqual({})
+    }
+    await send(host, 'create')
+    expect(size).toBe(13)
+    expect(new Set(ids).size).toBe(12)
+    const offline = new Promise<void>(resolve => host.once('link:state', () => resolve()))
+    first.disconnect()
+    await offline
+    const restored = new Promise<string>(resolve => resumed.once('link:state', state => resolve(state.device.id)))
+    expect(await send(resumed, 'resume', ticket)).toBe(true)
+    expect(await restored).toBe(ids[0]!)
+    const sale = { draftId: crypto.randomUUID(), revision: 1, items: [], total: 0, currency: 'UYU', paused: false }
+    const received = [resumed, ...guests.slice(1)].map(socket => new Promise<number>(resolve => socket.once('sale:update', (_, data) => resolve(data.revision))))
+    ids.forEach((id, i) => host.emit('sale:update', id, { ...sale, revision: i + 1 }))
+    expect(await Promise.all(received)).toEqual(ids.map((_, i) => i + 1))
+    await send(second, 'leave')
+    await send(host, 'create')
+    expect(size).toBe(12)
+    const { token } = (await send(host, 'invite')).invitation
+    host.emit('link:cancel')
+    await send(host, 'create')
+    expect((await send(second, 'join', token)).error).toBeTruthy()
+  } finally {
+    for (const socket of [...guests, resumed]) socket.disconnect()
+  }
+}, undefined, true))
